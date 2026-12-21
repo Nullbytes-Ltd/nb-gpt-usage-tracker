@@ -1,0 +1,12 @@
+services:
+  tracker:
+    build: .
+    ports: ["127.0.0.1:8000:8000"]
+    environment:
+      TRACKER_TOKEN: ${TRACKER_TOKEN:?Set TRACKER_TOKEN in .env}
+      DATABASE_URL: ${DATABASE_URL:-sqlite:////data/usage.db}
+    volumes:
+      - usage:/data
+    restart: unless-stopped
+volumes:
+  usage:
