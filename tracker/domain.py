@@ -1,0 +1,159 @@
+import json
+from datetime import UTC, date
+from pathlib import Path
+from typing import Annotated, Literal
+
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    model_validator,
+)
+
+Name = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=150)
+]
+Count = Annotated[int, Field(strict=True, ge=0, le=10**11)]
+Period = Literal["daily", "weekly", "monthly"]
+prices = json.loads(Path(__file__).with_name("prices.json").read_text())
+
+
+class Record(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
+
+class Context(Record):
+    agent: Name
+    project: Name
+    chat: Name | None = None
+    execution: Name
+    at: AwareDatetime
+    duration_ms: Count | None = None
+    effort: Name | None = None
+
+
+class Event(Context):
+    id: Name
+    source: Name
+    model: Name | None = None
+    quality: Literal["measured", "estimated", "unavailable"] = "unavailable"
+    input: Count | None = None
+    output: Count | None = None
+    cached: Count | None = None
+    reasoning: Count | None = None
+
+    @model_validator(mode="after")
+    def consistent(self):
+        if (self.quality == "unavailable") != (
+            self.input is None and self.output is None
+        ):
+            raise ValueError("Specify token quality consistent with counts")
+        for part, total in [(self.cached, self.input), (self.reasoning, self.output)]:
+            if part is not None and (total is None or part > total):
+                raise ValueError("Invalid token subset")
+        return self
+
+    def snapshot(self):
+        row = self.model_dump(mode="json")
+        row.update(at=self.at.astimezone(UTC).isoformat(), estimate=None, version=None)
+        for p in sorted(prices, key=lambda x: x["from"], reverse=True):
+            if (
+                self.model in p["models"]
+                and row["at"][:10] >= p["from"]
+                and None not in (self.input, self.output, self.cached)
+            ):
+                row.update(
+                    estimate=(self.input - self.cached) * p["input"]
+                    + self.cached * p["cached"]
+                    + self.output * p["output"],
+                    version=p["version"],
+                )
+                break
+        return row
+
+
+class Detail(BaseModel):
+    cached_tokens: Count | None = None
+    reasoning_tokens: Count | None = None
+
+
+class Usage(BaseModel):
+    input_tokens: Count | None = None
+    output_tokens: Count | None = None
+    input_tokens_details: Detail | None = None
+    output_tokens_details: Detail | None = None
+    prompt_tokens: Count | None = None
+    completion_tokens: Count | None = None
+    prompt_tokens_details: Detail | None = None
+    completion_tokens_details: Detail | None = None
+    total_tokens: Count | None = None
+
+
+class OpenAI(Context):
+    id: Name
+    model: Name
+    usage: Usage | None = None
+
+    def normalize(self):
+        u = self.usage or Usage()
+        responses = u.input_tokens is not None or u.output_tokens is not None
+        if responses and (
+            u.prompt_tokens is not None or u.completion_tokens is not None
+        ):
+            raise ValueError("Mixed usage formats")
+        i, o, a, b = (
+            (
+                u.input_tokens,
+                u.output_tokens,
+                u.input_tokens_details,
+                u.output_tokens_details,
+            )
+            if responses
+            else (
+                u.prompt_tokens,
+                u.completion_tokens,
+                u.prompt_tokens_details,
+                u.completion_tokens_details,
+            )
+        )
+        if None not in (i, o, u.total_tokens) and i + o != u.total_tokens:
+            raise ValueError("Usage total mismatch")
+        return Event(
+            **self.model_dump(exclude={"usage"}),
+            source="OpenAI API",
+            input=i,
+            output=o,
+            cached=a and a.cached_tokens,
+            reasoning=b and b.reasoning_tokens,
+            quality="unavailable" if i is None and o is None else "measured",
+        )
+
+
+class Charge(Record):
+    project: Name
+    day: date
+    usd_nanos: Annotated[int, Field(strict=True, ge=0, le=9007199254740991)]
+    reference: Name
+
+
+class Limit(Record):
+    source: Name
+    window: Name
+    observed: AwareDatetime
+    reset: AwareDatetime
+    used_percent: float = Field(ge=0, le=100)
+
+    @model_validator(mode="after")
+    def valid(self):
+        if self.reset <= self.observed:
+            raise ValueError("Reset must follow observation")
+        return self
+
+
+class Budget(Record):
+    agent: Name
+    period: Period
+    tokens: Count = Field(gt=0)
+    warn: int = Field(default=80, ge=1, le=100)
