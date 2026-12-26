@@ -99,11 +99,13 @@ class LocalLogs:
         self.root = Path(root)
         self.files = {}
 
-    def scan(self, ingest, limit):
+    def scan(self, ingest, limit, stop=None):
         if not self.root.is_dir():
             raise FileNotFoundError
         snapshots = {}
         for file in self.root.rglob("rollout-*.jsonl"):
+            if stop and stop.is_set():
+                return
             if file.is_symlink() or not file.resolve().is_relative_to(
                 self.root.resolve()
             ):
@@ -119,6 +121,8 @@ class LocalLogs:
             with file.open("rb") as f:
                 f.seek(c.pos)
                 while f.tell() < stat.st_size:
+                    if stop and stop.is_set():
+                        return
                     raw = f.readline()
                     if not raw.endswith(b"\n"):
                         break
@@ -201,7 +205,7 @@ def bills(client, end):
     return [cost for day in days.values() for cost in convert(day)]
 
 
-def start(ingest, limit, charge, status):
+def start(ingest, limit, charge, status, *, sessions=None):
     stop = threading.Event()
     threads = []
 
@@ -220,10 +224,10 @@ def start(ingest, limit, charge, status):
         threads.append(t)
         t.start()
 
-    root = os.getenv("NB_CODEX_SESSIONS")
+    root = os.getenv("NB_CODEX_SESSIONS") if sessions is None else sessions
     if root:
         logs = LocalLogs(root)
-        repeat("Codex", 5, lambda: logs.scan(ingest, limit))
+        repeat("Codex", 5, lambda: logs.scan(ingest, limit, stop))
     key = os.getenv("NB_OPENAI_ADMIN_KEY")
     if key:
 
@@ -235,6 +239,8 @@ def start(ingest, limit, charge, status):
                 trust_env=False,
             ) as client:
                 for record in bills(client, int(time() // 86400) * 86400):
+                    if stop.is_set():
+                        return
                     charge(record)
 
         repeat("OpenAI billing", 3600, sync)

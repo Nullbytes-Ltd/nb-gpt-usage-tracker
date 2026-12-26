@@ -56,23 +56,29 @@ def assess(b, rows, now):
     return dict(**b, used=used, status=status, excluded=len(selected) - len(known))
 
 
-def create(url=None, token=None):
+def create(url=None, token=None, *, desktop_router=None, sessions=None):
     status = {"Codex": "Off", "OpenAI billing": "Off"}
 
     @asynccontextmanager
     async def lifespan(app):
-        shutdown = collect.start(ingest, record_limit, record_charge, status)
+        shutdown = collect.start(
+            ingest, record_limit, record_charge, status, sessions=sessions
+        )
         try:
             yield
         finally:
             shutdown()
             db.dispose()
 
-    app = FastAPI(title="nb-gpt-usage-tracker", version="0.2.0", lifespan=lifespan)
+    app = FastAPI(title="nb-gpt-usage-tracker", version="0.2.1", lifespan=lifespan)
+    if desktop_router is not None:
+        app.include_router(desktop_router)
     db = create_engine(url or os.getenv("DATABASE_URL", "sqlite:///usage.db"))
     schema.create_all(db)
     key = token if token is not None else os.getenv("TRACKER_TOKEN", "")
-    if not key and (os.getenv("NB_CODEX_SESSIONS") or os.getenv("NB_OPENAI_ADMIN_KEY")):
+    if not key and (
+        sessions or os.getenv("NB_CODEX_SESSIONS") or os.getenv("NB_OPENAI_ADMIN_KEY")
+    ):
         raise ValueError(
             "Set TRACKER_TOKEN before enabling local telemetry or billing sync"
         )
