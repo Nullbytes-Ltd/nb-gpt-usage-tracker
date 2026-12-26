@@ -4,7 +4,16 @@ from pathlib import Path
 art = Path(SPECPATH) / ('cat.icns' if sys.platform == 'darwin' else 'cat.ico')
 
 root = Path(SPECPATH).parent
-binaries = []
+import subprocess
+helper = 'token-cat-update' + ('.exe' if sys.platform == 'win32' else '')
+tool_dir = Path(workpath) / "helper"
+tool_dir.mkdir(parents=True, exist_ok=True)
+subprocess.run([sys.executable, "-m", "PyInstaller", "--noconfirm", "--onefile",
+                "--windowed" if sys.platform == "win32" else "--console",
+                "--name", "token-cat-update", "--distpath", str(tool_dir),
+                "--specpath", str(tool_dir), "--workpath", str(tool_dir/"build"),
+                str(root/"desktop/update_worker.py")], check=True)
+binaries = [(str(tool_dir/helper),".")]
 if sys.platform == 'darwin':
     import subprocess
     library = Path(workpath) / "login_item.dylib"
@@ -29,4 +38,4 @@ if sys.platform == 'darwin':
     app = BUNDLE(bundle, name='Token Cat.app', bundle_identifier='ltd.nullbytes.nb-gpt',icon=str(art),
                  info_plist={'LSUIElement': True, 'NSHighResolutionCapable': True,
                              'LSMinimumSystemVersion':'14.0', 'CFBundleDisplayName':'Token Cat',
-                             'CFBundleShortVersionString': '0.2.2', 'CFBundleVersion':'0.2.2'})
+                             'CFBundleShortVersionString': '0.2.3', 'CFBundleVersion':'0.2.3'})

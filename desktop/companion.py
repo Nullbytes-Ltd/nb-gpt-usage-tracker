@@ -23,6 +23,8 @@ from PySide6.QtNetwork import QNetworkAccessManager, QNetworkRequest
 from summary import origin, summary
 from embedded import Local, data_dir
 from login_item import login_item
+from update_menu import UpdateMenu, acknowledge
+from updates import VERSION
 
 
 from widget import Meter, icon
@@ -67,6 +69,8 @@ class Tracker:
         self.menu.addAction("Open dashboard", self.dashboard)
         self.menu.addAction("Refresh now", self.refresh)
         self.menu.addAction("Connection…", self.configure)
+        if getattr(sys, "frozen", False) and "--smoke" not in sys.argv:
+            self.updates = UpdateMenu(self.menu, data_dir())
         quit_action = self.menu.addAction("Quit Token Cat", QApplication.quit)
         quit_action.setMenuRole(QAction.NoRole)
         self.dialog = QDialog(self.widget if sys.platform == "darwin" else None)
@@ -348,6 +352,8 @@ if __name__ == "__main__":
     app.setQuitOnLastWindowClosed(False)
     app.setWindowIcon(icon("#6954ed"))
     if "--smoke" in sys.argv:
+        if len(sys.argv) > 2 and sys.argv[-1] != "v" + VERSION:
+            sys.exit(2)
         from tempfile import TemporaryDirectory
         import httpx, time
 
@@ -394,6 +400,7 @@ if __name__ == "__main__":
         sys.exit(1)
     try:
         tracker = Tracker()
+        acknowledge()
     except ValueError:
         QMessageBox.warning(
             None, "Token Cat", "Invalid TRACKER_URL. Use HTTPS or localhost."

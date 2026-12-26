@@ -1,4 +1,4 @@
-# Token Cat desktop · 0.2.2
+# Token Cat desktop · 0.2.3
 
 Token Cat includes the tracker, SQLite storage and web dashboard. Launch the app directly. You need no separate server, Docker, Python or API key for local Codex usage.
 
@@ -11,6 +11,14 @@ Extract the entire Windows ZIP, keeping the _internal directory beside Token Cat
 Choose Apple menu → About This Mac. Download the arm64 DMG for an Apple chip or the x86_64 DMG for an Intel processor. Requires macOS 14 or newer on compatible hardware. Open the image, drag Token Cat.app to Applications, eject the disk and launch from Applications. The app is ad-hoc signed without Apple Developer ID or notarization. macOS may block it. For a local build with Python 3.13, Node 24 and Xcode Command Line Tools, run `bash build-mac.command` in the desktop directory.
 
 Use the cat in the menu bar to show, hide or pin Token Cat, refresh data, change the connection, open the dashboard or quit. There is no Dock icon. The unpinned widget can sit behind other windows. Pin it to keep it above ordinary windows. Widget graphics and icons render at the display’s pixel density.
+
+## Updates
+
+The packaged app checks the [latest stable GitHub release](https://github.com/Nullbytes-Ltd/token-cat/releases/latest) in the background once a day. It retries failed checks hourly while open. GitHub receives a standard network request, without your tracker credentials or usage records. Turn off **Automatically check for updates** in the cat menu to disable scheduled checks. **Check for updates…** works on demand.
+
+Choose **Update and restart** to download the matching package. Token Cat checks its size and SHA-256 digest against GitHub release metadata, tests it using a temporary ledger, then quits. The updater makes a verified SQLite snapshot in the data folder under `backups` before replacing the app. It keeps your data and preferences in place. If startup fails, it attempts to restore the prior application. Reopen the dashboard from the cat menu. Manually entered remote connection settings last until restart.
+
+Keep the app in its own writable installation folder, separate from the data directory. On Windows the updater replaces Token Cat.exe and _internal. On Mac it replaces Token Cat.app. If the folder is read-only, download the release manually and replace the old app after quitting. Protect your backups and remove older copies when you no longer need them. A remote server manages its own backups. The updater trusts this GitHub repository and GitHub's published checksums. These builds do not have a verified publisher signature.
 
 ## Start at login
 
