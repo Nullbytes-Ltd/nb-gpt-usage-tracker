@@ -110,6 +110,15 @@ def unpack_windows(package, dest):
     return dest / "Token Cat.exe"
 
 
+def check_architecture(exe, arch):
+    # Release DMGs contain thin, 64-bit little-endian Mach-O binaries.
+    # Check the header without requiring Xcode command line tools.
+    cpu = {"arm64": 0x0100000C, "x86_64": 0x01000007}[arch]
+    with exe.open("rb") as stream:
+        if stream.read(8) != bytes.fromhex("cffaedfe") + cpu.to_bytes(4, "little"):
+            raise ValueError("Wrong Mac architecture")
+
+
 def unpack_mac(package, dest, arch, version):
     import plistlib
 
@@ -146,7 +155,7 @@ def unpack_mac(package, dest, arch, version):
     ):
         raise ValueError("Wrong app")
     exe = app / "Contents/MacOS/Token Cat"
-    subprocess.run(["/usr/bin/lipo", "-verify_arch", arch, str(exe)], check=True)
+    check_architecture(exe, arch)
     subprocess.run(
         ["/usr/bin/codesign", "--verify", "--deep", "--strict", str(app)], check=True
     )

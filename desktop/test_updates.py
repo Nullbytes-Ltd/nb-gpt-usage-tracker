@@ -7,7 +7,7 @@ from contextlib import closing
 from zipfile import ZipFile
 import httpx
 from update_worker import replace, snapshot
-from updates import select_release, download, unpack_windows
+from updates import select_release, download, unpack_windows, check_architecture
 
 
 class Updates(unittest.TestCase):
@@ -62,6 +62,17 @@ class Updates(unittest.TestCase):
                 else:
                     with self.assertRaises(ValueError):
                         download(release, out, client)
+
+    def test_architecture(self):
+        binary = self.path / "Token Cat"
+        for arch, header in [
+            ("arm64", "cffaedfe0c000001"),
+            ("x86_64", "cffaedfe07000001"),
+        ]:
+            binary.write_bytes(bytes.fromhex(header))
+            check_architecture(binary, arch)
+            with self.assertRaises(ValueError):
+                check_architecture(binary, "arm64" if arch == "x86_64" else "x86_64")
 
     def test_archive_paths(self):
         for name in ("../escape", "C:/other", "a:stream", ".. /escape"):
