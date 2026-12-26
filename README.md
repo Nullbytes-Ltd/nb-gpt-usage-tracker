@@ -1,4 +1,6 @@
-# nb-gpt-usage-tracker · v0.1.0
+# nb-gpt-usage-tracker · v0.2.0
+
+See [live collector setup and billing limits](docs/live.md) to enable local Codex telemetry and optional OpenAI Costs sync.
 
 The optional [desktop companion](desktop/README.md) shows usage in the Windows 11 system tray or macOS menu bar.
 
@@ -68,7 +70,7 @@ For an actual OpenAI call substitute response.id, response.model and response.us
 
 Retrieve complete UTC daily [Costs](https://platform.openai.com/docs/api-reference/usage/costs) buckets grouped by project outside the tracker. Collect every page and deduplicate upstream. Save **one** bucket containing start_time, end_time and results with project_id and amount (currency and value). Run `python -m tracker.costs < bucket.json` in a POSIX shell or `Get-Content -Raw bucket.json | python -m tracker.costs` in PowerShell. Review each JSON line and PUT it to /api/charges using the same project ID as the usage events. The converter sums line items exactly to nanodollars and rejects incomplete windows, absent projects, non-USD currency and negative net totals. Reimport to correct a day. Only one billing total per project/day is supported. Consolidate sources before uploading.
 
-Actual API cost means the sum of operator-reported billing records for covered days. The tracker cannot independently attest to imports. API equivalent applies a versioned standard text price to eligible usage. Missing cache counts or unknown rates leave the estimate unavailable. Neither value measures a subscription fee. No live account polling is enabled.
+Actual API cost means the sum of operator-reported billing records for covered days. The tracker cannot independently attest to imports. API equivalent applies a versioned standard text price to eligible usage. Missing cache counts or unknown rates leave the estimate unavailable. Neither value measures a subscription fee. Both server collectors are opt-in.
 
 ## Design and scope
 

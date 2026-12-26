@@ -3,6 +3,7 @@ services:
     build: .
     ports: ["127.0.0.1:8000:8000"]
     environment:
+      NB_OPENAI_ADMIN_KEY: ${NB_OPENAI_ADMIN_KEY:-}
       TRACKER_TOKEN: ${TRACKER_TOKEN:?Set TRACKER_TOKEN in .env}
       DATABASE_URL: ${DATABASE_URL:-sqlite:////data/usage.db}
     volumes:
