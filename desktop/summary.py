@@ -1,0 +1,92 @@
+"""Read-only projection of the v0.1.0 dashboard contract."""
+
+from datetime import datetime, UTC
+from decimal import Decimal
+from urllib.parse import urlsplit
+
+
+def origin(value):
+    url = urlsplit(value)
+    if (
+        url.scheme not in ("http", "https")
+        or not url.hostname
+        or url.username is not None
+        or url.path not in ("", "/")
+        or url.query
+        or url.fragment
+        or "\\" in value
+        or any(c.isspace() for c in value)
+        or url.port == 0
+        or (
+            url.scheme == "http"
+            and url.hostname not in ("localhost", "127.0.0.1", "::1")
+        )
+    ):
+        raise ValueError("Use a tracker HTTPS origin or local HTTP")
+    return value.rstrip("/")
+
+
+def total(values):
+    known = [x for x in values if x is not None]
+    return sum(known) if known else None
+
+
+def money(n):
+    if n is None:
+        return "—"
+    amount = Decimal(n) / 10**9
+    return "$" + (f"{amount:,.4f}" if n >= 100000 else f"{amount:.9f}" if n else "0.00")
+
+
+def count(n):
+    return "—" if n is None else f"{n:,}"
+
+
+def summary(data):
+    now = datetime.fromisoformat(data["now"]).astimezone(UTC)
+    day = now.date().isoformat()
+    rows = [
+        r
+        for r in data["events"]
+        if r["at"][:10] == day and datetime.fromisoformat(r["at"]) <= now
+    ]
+    complete = [r for r in rows if None not in (r["input"], r["output"])]
+    measured = [r for r in complete if r["quality"] == "measured"]
+    tokens = total(r["input"] + r["output"] for r in measured)
+    estimates = total(
+        r["input"] + r["output"] for r in complete if r["quality"] == "estimated"
+    )
+    runs = len({(r["project"], r["agent"], r["execution"]) for r in rows})
+    charges = [c["usd_nanos"] for c in data["charges"] if c["day"] == day]
+    equiv = [r["estimate"] for r in rows if r["estimate"] is not None]
+    alerts = sorted(
+        (b["agent"], b["status"])
+        for b in data["budgets"]
+        if b["status"] in ("Exceeded", "Warning")
+    )
+    windows = []
+    for limit in data["limits"]:
+        if (
+            datetime.fromisoformat(limit["observed"])
+            <= now
+            < datetime.fromisoformat(limit["reset"])
+        ):
+            windows.append(
+                f"{limit['source']} · {limit['window']} · {limit['used_percent']:g}% used"
+            )
+    values = [
+        ("Measured tokens", count(tokens)),
+        ("Estimated tokens", count(estimates)),
+        ("Executions", count(runs)),
+        ("Reported API cost", money(total(charges))),
+        ("API equivalent (est.)", money(total(equiv))),
+    ]
+    coverage = f"{len(measured)}/{len(rows)} measured · {len(equiv)} priced · {len(charges)} project charges"
+    return dict(
+        values=values,
+        coverage=coverage,
+        alerts=alerts,
+        windows=windows,
+        stamp=now.strftime("%d %b · %H:%M UTC"),
+        demo=data["demo"],
+    )
