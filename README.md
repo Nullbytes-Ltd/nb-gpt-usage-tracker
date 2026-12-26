@@ -1,8 +1,8 @@
-# nb-gpt-usage-tracker · v0.2.0
+# nb-gpt-usage-tracker · v0.2.1
 
 See [live collector setup and billing limits](docs/live.md) to enable local Codex telemetry and optional OpenAI Costs sync.
 
-The optional [desktop companion](desktop/README.md) shows usage in the Windows 11 system tray or macOS menu bar.
+**[Download Token Cat for Windows 11 or macOS](https://github.com/Nullbytes-Ltd/nb-gpt-usage-tracker/releases/latest)**. The desktop app includes the tracker, database and dashboard. No separate server, Python installation or Docker setup is required. Choose **Read local Codex session logs** to enable collection and **Connect** to save. Open the dashboard from the cat icon in the tray or menu bar. See [desktop setup and upgrades](desktop/README.md).
 
 A self-hosted dashboard for operators running AI agents. Follow a project from a daily trend to a conversation, execution and individual usage record. Compare imported API charges with a separately labeled estimate. MIT licensed.
 
