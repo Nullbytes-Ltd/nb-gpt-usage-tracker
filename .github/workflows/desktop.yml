@@ -1,0 +1,33 @@
+name: Desktop
+on:
+  push:
+    paths: ['desktop/**', '.github/workflows/desktop.yml']
+  pull_request:
+    paths: ['desktop/**', '.github/workflows/desktop.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  companion:
+    strategy:
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: python -m pip install -r desktop/requirements.txt -r requirements-dev.txt
+      - run: python -m unittest discover -s desktop
+      - run: python desktop/check_connection.py
+        env:
+          PYTHONPATH: .
+          QT_QPA_PLATFORM: offscreen
+      - run: python -m PyInstaller desktop/companion.spec
+      - if: runner.os == 'macOS'
+        run: ditto -c -k --keepParent dist/nb-gpt.app nb-gpt-mac.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nb-gpt-${{ runner.os }}
+          path: ${{ runner.os == 'macOS' && 'nb-gpt-mac.zip' || 'dist/nb-gpt' }}
