@@ -1,0 +1,130 @@
+"""One private tracker per desktop ledger. No external process or fixed port."""
+
+import os
+import secrets
+import socket
+import sys
+import threading
+import time
+from pathlib import Path
+
+from PySide6.QtCore import QLockFile
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import JSONResponse
+from sqlalchemy import URL
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+import uvicorn
+
+if not getattr(sys, "frozen", False):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from tracker.api import create
+
+
+def data_dir():
+    if os.getenv("NB_DATA_DIR"):
+        return Path(os.environ["NB_DATA_DIR"]).absolute()
+    if sys.platform == "win32":
+        base = Path(os.environ["LOCALAPPDATA"])
+    elif sys.platform == "darwin":
+        base = Path.home() / "Library/Application Support"
+    else:
+        base = Path.home() / ".local/share"
+    return base / "Nullbytes/nb-gpt"
+
+
+class Local:
+    def __init__(self, path, codex):
+        path.mkdir(mode=0o700, parents=True, exist_ok=True)
+        self.lock = QLockFile(str(path / "tracker.lock"))
+        self.lock.setStaleLockTime(0)
+        if not self.lock.tryLock(0):
+            raise RuntimeError(
+                "The local ledger is locked. Check for another running Token Cat."
+            )
+        self.key = secrets.token_urlsafe(32)
+        self.codex = codex
+        self.tickets = {}
+        self.guard = threading.Lock()
+        try:
+            self.start(path)
+        except BaseException:
+            self.close()
+            raise
+
+    def start(self, path):
+        router = APIRouter()
+        router.add_api_route(
+            "/api/desktop/session",
+            self.exchange,
+            methods=["POST"],
+            include_in_schema=False,
+        )
+        sessions = os.getenv("NB_CODEX_SESSIONS") or str(
+            Path(os.getenv("CODEX_HOME") or Path.home() / ".codex") / "sessions"
+        )
+        app = create(
+            URL.create("sqlite", database=str(path / "usage.db")),
+            self.key,
+            desktop_router=router,
+            sessions=sessions if self.codex else "",
+        )
+        app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1"])
+        self.sock = socket.socket()
+        self.sock.bind(("127.0.0.1", 0))
+        self.base = f"http://127.0.0.1:{self.sock.getsockname()[1]}"
+        config = uvicorn.Config(
+            app,
+            host="127.0.0.1",
+            loop="asyncio",
+            http="h11",
+            ws="none",
+            lifespan="on",
+            log_config=None,
+            access_log=False,
+            proxy_headers=False,
+            timeout_graceful_shutdown=2,
+        )
+        self.server = uvicorn.Server(config)
+        self.worker = threading.Thread(
+            target=self.server.run, kwargs={"sockets": [self.sock]}, daemon=True
+        )
+        self.worker.start()
+        deadline = time.monotonic() + 10
+        while not self.server.started:
+            if not self.worker.is_alive() or time.monotonic() > deadline:
+                raise RuntimeError("The built-in tracker could not start.")
+            time.sleep(0.01)
+
+    def launch_url(self, demo=False):
+        ticket = secrets.token_urlsafe(32)
+        with self.guard:
+            now = time.monotonic()
+            self.tickets = {k: v for k, v in self.tickets.items() if v[0] > now}
+            self.tickets[ticket] = (now + 45, demo)
+        return self.base + "/#desktop=" + ticket
+
+    async def exchange(self, request: Request):
+        if request.headers.get("origin", self.base) != self.base:
+            raise HTTPException(403)
+        with self.guard:
+            expiry, demo = self.tickets.pop(
+                request.headers.get("x-desktop-ticket"), (0, False)
+            )
+        if time.monotonic() >= expiry:
+            raise HTTPException(401)
+        return JSONResponse(
+            {"key": self.key, "demo": demo}, headers={"Cache-Control": "no-store"}
+        )
+
+    def close(self):
+        if hasattr(self, "server"):
+            self.server.should_exit = True
+        if hasattr(self, "worker") and self.worker.is_alive():
+            self.worker.join(10)
+            if self.worker.is_alive():
+                raise RuntimeError(
+                    "Tracker is still shutting down. Quit and reopen Token Cat."
+                )
+        if hasattr(self, "sock"):
+            self.sock.close()
+        self.lock.unlock()

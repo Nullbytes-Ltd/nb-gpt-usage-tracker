@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
 )
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkRequest
 from summary import origin, summary
+from embedded import Local, data_dir
 
 
 from widget import Meter, icon
@@ -28,8 +29,15 @@ from widget import Meter, icon
 
 class Tracker:
     def __init__(self):
-        self.base = origin(os.getenv("TRACKER_URL", "http://127.0.0.1:8000"))
-        self.key = os.getenv("TRACKER_TOKEN", "")
+        self.local = None
+        self.preference = data_dir() / "codex.enabled"
+        if os.getenv("TRACKER_URL"):
+            self.base = origin(os.environ["TRACKER_URL"])
+            self.key = os.getenv("TRACKER_TOKEN", "")
+        else:
+            self.local = Local(data_dir(), self.read_preference())
+            self.base, self.key = self.local.base, self.local.key
+        QApplication.instance().aboutToQuit.connect(self.stop)
         self.demo = False
         self.reply = None
         self.previous = set()
@@ -69,11 +77,20 @@ class Tracker:
         self.message.setTextFormat(Qt.PlainText)
         self.message.setWordWrap(True)
         layout.addWidget(self.message)
-        layout.addWidget(QLabel("Tracker address"))
-        self.url = QLineEdit(self.base)
+        self.builtin = QCheckBox("Use built-in tracker on this computer")
+        self.codex = QCheckBox("Read local Codex session logs every 5 seconds")
+        layout.addWidget(self.builtin)
+        layout.addWidget(self.codex)
+        hint = QLabel(
+            "Stores usage and limits locally. No prompts or replies are saved. Turning this off keeps past usage."
+        )
+        hint.setWordWrap(True)
+        layout.addWidget(hint)
+        layout.addWidget(QLabel("External tracker address"))
+        self.url = QLineEdit()
         layout.addWidget(self.url)
         layout.addWidget(QLabel("Tracker token · kept in memory until quit"))
-        self.token = QLineEdit(self.key)
+        self.token = QLineEdit()
         self.token.setEchoMode(QLineEdit.Password)
         self.token.setPlaceholderText("Leave blank for an open local server")
         layout.addWidget(self.token)
@@ -95,6 +112,10 @@ class Tracker:
         )
         layout.addLayout(buttons)
         self.url.textChanged.connect(self.token.clear)
+        self.builtin.toggled.connect(self.url.setDisabled)
+        self.builtin.toggled.connect(self.token.setDisabled)
+        self.builtin.toggled.connect(self.codex.setEnabled)
+        self.reset_options()
         self.offline("Connecting…")
         self.tray.show()
         self.timer = QTimer()
@@ -105,9 +126,27 @@ class Tracker:
         self.first = True
         self.submitted = False
         self.refresh()
+        if (
+            self.local
+            and not self.preference.exists()
+            and not os.getenv("NB_CODEX_SESSIONS")
+            and "--smoke" not in sys.argv
+        ):
+            self.configure()
+
+    def read_preference(self):
+        if self.preference.exists():
+            return self.preference.read_bytes() == b"yes"
+        return bool(os.getenv("NB_CODEX_SESSIONS"))
+
+    def stop(self):
+        if self.local:
+            self.local.close()
+            self.local = None
 
     def dashboard(self):
-        QDesktopServices.openUrl(QUrl(self.base))
+        url = self.local.launch_url(self.demo) if self.local else self.base
+        QDesktopServices.openUrl(QUrl(url))
 
     def sync_menu(self):
         self.visibility.setText(
@@ -134,21 +173,44 @@ class Tracker:
     def configure(self):
         if sys.platform == "darwin" and not self.widget.isVisible():
             self.widget.show()
-        self.url.setText(self.base)
-        self.token.setText(self.key)
-        self.demoBox.setChecked(self.demo)
+        self.reset_options()
         self.dialog.show()
         self.dialog.raise_()
         self.dialog.activateWindow()
 
+    def reset_options(self):
+        self.builtin.setChecked(bool(self.local))
+        self.codex.setEnabled(bool(self.local))
+        self.codex.setChecked(
+            self.local.codex if self.local else self.read_preference()
+        )
+        self.url.setText("" if self.local else self.base)
+        self.token.setText("" if self.local else self.key)
+        self.demoBox.setChecked(self.demo)
+
     def connect(self):
         try:
-            base = origin(self.url.text().strip())
-            key = self.token.text().strip()
-            if any(ord(c) < 33 or ord(c) > 126 for c in key):
-                raise ValueError("Check your tracker token.")
+            if self.builtin.isChecked():
+                enabled = self.codex.isChecked()
+                if self.local and self.local.codex != enabled:
+                    self.stop()
+                if not self.local:
+                    self.local = Local(data_dir(), enabled)
+                base, key = self.local.base, self.local.key
+                self.preference.write_bytes(b"yes" if enabled else b"no")
+            else:
+                base = origin(self.url.text().strip())
+                key = self.token.text().strip()
+                if any(ord(c) < 33 or ord(c) > 126 for c in key):
+                    raise ValueError("Check your tracker token.")
+                self.stop()
         except ValueError as exc:
             self.message.setText(str(exc))
+            return
+        except Exception:
+            self.message.setText(
+                "Check the data folder permissions and close any other Token Cat instance."
+            )
             return
         if self.reply is not None:
             old, self.reply = self.reply, None
@@ -222,7 +284,11 @@ class Tracker:
         prefix = "DEMO · " if self.demo else ""
         title = prefix + "Today · " + data["stamp"]
         self.status.setText(title)
-        self.message.setText("Connected · " + self.base)
+        self.message.setText(
+            "Built-in tracker ready · Choose your data source and click Connect."
+            if self.local
+            else "Connected · " + self.base
+        )
         color = "#d97706" if alerts else "#6954ed"
         if self.last_color != color:
             self.tray.setIcon(icon(color))
@@ -265,13 +331,44 @@ if __name__ == "__main__":
     app.setQuitOnLastWindowClosed(False)
     app.setWindowIcon(icon("#6954ed"))
     if "--smoke" in sys.argv:
-        tracker = Tracker()
-        tracker.timer.stop()
-        tracker.widget.show()
-        app.processEvents()
-        assert not tracker.widget.grab().isNull()
-        tracker.widget.hide()
-        tracker.tray.hide()
+        from tempfile import TemporaryDirectory
+        import httpx, time
+
+        with TemporaryDirectory() as folder:
+            for name in ("TRACKER_URL", "NB_OPENAI_ADMIN_KEY", "NB_CODEX_SESSIONS"):
+                os.environ.pop(name, None)
+            os.environ["NB_DATA_DIR"] = folder
+            tracker = Tracker()
+            try:
+                tracker.timer.stop()
+                tracker.widget.show()
+                deadline = time.monotonic() + 12
+                while tracker.reply is not None and time.monotonic() < deadline:
+                    app.processEvents()
+                    time.sleep(0.01)
+                assert (
+                    tracker.widget.data is not None
+                    and not tracker.widget.grab().isNull()
+                )
+                with httpx.Client(base_url=tracker.base, trust_env=False) as client:
+                    assert 'id="root"' in client.get("/").raise_for_status().text
+                    assert client.get("/api/dashboard").status_code == 401
+                    ticket = tracker.local.launch_url().split("=")[1]
+                    headers = {"X-Desktop-Ticket": ticket}
+                    assert (
+                        client.post("/api/desktop/session", headers=headers).json()[
+                            "key"
+                        ]
+                        == tracker.key
+                    )
+                    assert (
+                        client.post("/api/desktop/session", headers=headers).status_code
+                        == 401
+                    )
+            finally:
+                tracker.widget.hide()
+                tracker.tray.hide()
+                tracker.stop()
         sys.exit(0)
     if not QSystemTrayIcon.isSystemTrayAvailable():
         QMessageBox.warning(None, "nb-gpt", "System tray unavailable.")
@@ -281,6 +378,13 @@ if __name__ == "__main__":
     except ValueError:
         QMessageBox.warning(
             None, "nb-gpt", "Invalid TRACKER_URL. Use HTTPS or localhost."
+        )
+        sys.exit(1)
+    except Exception:
+        QMessageBox.warning(
+            None,
+            "nb-gpt",
+            "Cannot open the local ledger. Close any other Token Cat instance and check your data folder permissions.",
         )
         sys.exit(1)
     sys.exit(app.exec())
