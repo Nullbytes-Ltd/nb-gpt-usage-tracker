@@ -1,5 +1,7 @@
 # Architecture and initial schema
 
+See [live telemetry](live.md) for v0.2.0 ingestion, collection scope and tiered pricing.
+
 Agent or scheduler → validated FastAPI adapter → normalized event → versioned pricing → SQLAlchemy transaction → SQLite or PostgreSQL. Billing imports, subscription windows and budgets enter separate record kinds. The React client reads a consistent dashboard response, filters by project and groups in UTC. The server assesses budgets across projects. An execution is scoped to project and agent. A chat is scoped to project. Namespace identifiers at ingestion when upstream IDs collide.
 
 The executable schema is declared in tracker/api.py. A fresh database is initialized on startup.

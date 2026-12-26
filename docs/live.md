@@ -1,0 +1,26 @@
+# Live telemetry · v0.2.0
+
+## Start with local Codex data
+
+The desktop and browser poll the tracker every five seconds. The collector runs inside the server in a separate thread. A token event can take two polling intervals to appear, plus any delay before Codex writes it. The cat counts measured tokens, including cached input and reasoning within output. The activity graph covers the current UTC minute and the prior 29 minutes. The daily total resets at 00:00 UTC.
+
+The standard server defaults to both collectors off. For local collection use one server process per ledger, set TRACKER_TOKEN to a private random value and set NB_CODEX_SESSIONS to your own Codex sessions directory before launch. The server refuses to start with collectors enabled and no token.
+
+~~~powershell
+$env:NB_CODEX_SESSIONS = Join-Path $HOME '.codex/sessions'
+python -m uvicorn tracker.api:create --factory --host 127.0.0.1 --port 8000
+~~~
+
+On macOS use `export NB_CODEX_SESSIONS="$HOME/.codex/sessions"` before the same Python command. For Docker mount only the sessions directory read-only into the container and set NB_CODEX_SESSIONS to its container path. Avoid mounting the complete .codex directory. To stop collection, unset the variable and restart the server. Existing ledger rows remain.
+
+The reader checks rollout JSONL files modified in the last seven days, including earlier activity within those files. It scans from the beginning on restart and tails complete new lines while running. The event identity combines a hashed session ID and cumulative token count. A new measured record requires a turn context, increasing cumulative count and matching last-request breakdown. This skips repeated notifications, inherited baselines and ambiguous gaps. A counter reset within the same session can cause undercounting. Never submit the same usage again via a push adapter.
+
+Session files may contain sensitive content. The reader processes them locally and stores only pseudonymous chat, turn and project identifiers, provider and model metadata, timestamps, token measurements, derived estimates and allowance snapshots. Hashed identifiers are for grouping and are not guaranteed anonymous. Local Codex files are an implementation detail and their format can change. Sessions on other computers and personal ChatGPT conversations are outside this feed.
+
+## Billing
+
+Set NB_OPENAI_ADMIN_KEY **only on the server** to opt into hourly [OpenAI Costs](https://developers.openai.com/api/reference/resources/admin/subresources/organization/subresources/usage/methods/costs) sync. Supply an organization admin credential through your environment or preferred secret store. Keep it out of source control, the desktop connection dialog, browser and logs. Restart the server. Verify collector status in Data sources. The client sends only the billing query and authorization to api.openai.com. It never uploads local events. Removing the variable and restarting disables billing synchronization.
+
+The importer reads the last seven completed UTC days grouped by project. It follows pagination and validates all buckets before writing. Null project IDs appear under OpenAI (unassigned). Each project/day has a single USD total. Negative net totals, missing amounts, unsupported precision or currencies abort conversion. Existing manual billing references are protected from automatic replacement. Updates replace matching project/day records. Removed upstream rows are not deleted. Use one organization per ledger and review discrepancies in Cost breakdown. A dash for today's charges is normal until a current-day charge is reported separately.
+
+[GPT-6.3 Astra standard text rates](https://developers.openai.com/api/docs/models/gpt-6.3-astra) are used for comparison from December 21, 2026. Above 272,000 input tokens the entire request uses long-context prices. Cache writes must be explicitly zero because retention is unavailable. No rates are assumed for internal review models. Estimates exclude tools, special pricing and subscription charges. Hover the widget's cost area for coverage. A Codex usage window is a provider snapshot. It can lag until the next event and disappears after reset.
