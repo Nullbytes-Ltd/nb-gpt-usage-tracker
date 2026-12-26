@@ -6,6 +6,7 @@ import socket
 import sys
 import threading
 import time
+from datetime import UTC, datetime
 from pathlib import Path
 
 from PySide6.QtCore import QLockFile
@@ -15,6 +16,7 @@ from sqlalchemy import URL
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 import uvicorn
 from codex_account import read_account
+from sharing import Exchange, combined
 
 if not getattr(sys, "frozen", False):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -63,7 +65,13 @@ class Local:
                 self.account = {"state": "Codex executable not found"}
             except Exception:
                 self.account = {"state": "Unavailable · retrying"}
-            self.end_poll.wait(300)
+            # Refresh shortly after a provider window expires, even between polls.
+            now = datetime.now(UTC)
+            delays = [
+                (datetime.fromisoformat(w["reset"]) - now).total_seconds() + 1
+                for w in self.account.get("windows", [])
+            ]
+            self.end_poll.wait(max(1, min([300, *delays])))
 
     def start(self, path):
         router = APIRouter()
@@ -76,10 +84,13 @@ class Local:
         sessions = os.getenv("NB_CODEX_SESSIONS") or str(
             Path(os.getenv("CODEX_HOME") or Path.home() / ".codex") / "sessions"
         )
+        sharing = self.options.get("sharing")
+        self.sharing = Exchange(sharing) if sharing else None
         app = create(
             URL.create("sqlite", database=str(path / "usage.db")),
             self.key,
             desktop_router=router,
+            reports=lambda events: combined(events, self.sharing),
             sessions=sessions if self.codex else "",
             extra=self.options.get("folders", []),
             account=(lambda: self.account) if self.options.get("account") else None,
@@ -136,6 +147,8 @@ class Local:
 
     def close(self):
         self.end_poll.set()
+        if getattr(self, "sharing", None):
+            self.sharing.close()
         if hasattr(self, "server"):
             self.server.should_exit = True
         if hasattr(self, "worker") and self.worker.is_alive():

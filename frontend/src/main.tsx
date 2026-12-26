@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import {
   Cat,
+  Globe,
   LayoutDashboard,
   MessagesSquare,
   Workflow,
@@ -22,7 +23,9 @@ import {
 } from "lucide-react";
 import "@fontsource-variable/inter/index.css";
 import "./style.css";
-import { bucket, group, sum, tokens, type Row } from "./stats";
+import { localDay, bucket, group, sum, tokens, type Row } from "./stats";
+
+import { sessionStats, type Report, type SharedEvent } from "./stats";
 
 type Budget = {
   agent: string;
@@ -34,6 +37,13 @@ type Budget = {
   status: string;
 };
 type Data = {
+  scope?: "device" | "tracker" | "demo";
+  reports?: {
+    state: string;
+    name: string;
+    local: SharedEvent[];
+    peers: Report[];
+  } | null;
   account?: {
     state: string;
     method?: string;
@@ -80,6 +90,7 @@ const pages = [
   "Cost breakdown",
   "Budgets & alerts",
   "Data sources",
+  "Global usage",
 ];
 const icons = [
   LayoutDashboard,
@@ -89,6 +100,7 @@ const icons = [
   Wallet,
   Bell,
   Database,
+  Globe,
 ];
 const colors = ["#6954ed", "#16b8ae", "#ffae52", "#548fed", "#ee79ae"];
 const fmt = (n: number | null) => (n == null ? "—" : n.toLocaleString("en-US"));
@@ -113,11 +125,232 @@ const date = (s: string) =>
     day: "numeric",
     timeZone: "UTC",
   });
-const clock = (s: string) => date(s) + " · " + s.slice(11, 16);
+const clock = (s: string) =>
+  new Date(s).toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
 const headline = (n: number | null) =>
   n !== null && n >= 10000000
     ? (n / 1e9).toLocaleString("en-US", { style: "currency", currency: "USD" })
     : usd(n);
+function GlobalUsage({
+  data,
+  weekly,
+}: {
+  data: Data;
+  weekly: Data["limits"][number] | undefined;
+}) {
+  const [selected, select] = useState("");
+  const [period, range] = useState("Today");
+  const { reports, account, now } = data;
+  const today = localDay(now);
+  const devices: Report[] = reports
+    ? [
+        {
+          name: reports.name,
+          device: "local",
+          updated: now,
+          rows: reports.local,
+        },
+        ...reports.peers,
+      ]
+    : [];
+  const label = (d: Report) =>
+    d.device === "local"
+      ? d.name + " (local)"
+      : d.name + " · " + d.device.slice(0, 6);
+  const active = devices
+    .filter((d) => !selected || d.device === selected)
+    .map((d) => ({
+      ...d,
+      rows: d.rows.filter(
+        (r) =>
+          Date.parse(r[2]) <= Date.parse(now) &&
+          (period === "All recorded" ||
+            localDay(r[2]) >= bucket(today, period)),
+      ),
+    }));
+  const stats = sessionStats(active.flatMap((d) => d.rows));
+  const sessions = active
+    .flatMap((d) =>
+      group(d.rows, (r) => r[1]).map(([id, rows]) => ({
+        name: label(d),
+        id,
+        last: rows.reduce(
+          (last, r) => (Date.parse(last) > Date.parse(r[2]) ? last : r[2]),
+          rows[0][2],
+        ),
+        ...sessionStats(rows),
+      })),
+    )
+    .sort((a, b) => Date.parse(b.last) - Date.parse(a.last));
+  return (
+    <>
+      <section className="account">
+        <h2>Account totals</h2>
+        <div className="accountFacts">
+          <div>
+            <small>Lifetime tokens · reported</small>
+            <strong>{fmt(account?.lifetime ?? null)}</strong>
+          </div>
+          <div>
+            <small>Weekly allowance left</small>
+            <strong>
+              {weekly ? fmt(100 - weekly.used_percent) + "%" : "—"}
+            </strong>
+            <small>
+              {weekly
+                ? "Resets " + clock(weekly.reset) + " local"
+                : "No active snapshot"}
+            </small>
+          </div>
+          <div>
+            <small>Last account check</small>
+            <strong>{account?.observed ? clock(account.observed) : "—"}</strong>
+          </div>
+        </div>
+        <p>
+          These totals can include activity outside the linked devices. Codex
+          does not report a remaining token count for the weekly allowance.
+        </p>
+        {!!account?.daily?.length && (
+          <details>
+            <summary>Account activity by reported date</summary>
+            <Table
+              heads={["Reported date", "Tokens"]}
+              rows={[...account.daily]
+                .reverse()
+                .map((d) => [d.day, fmt(d.tokens)])}
+            />
+          </details>
+        )}
+      </section>
+      {!reports ? (
+        <section>
+          Open the built-in desktop tracker to compare linked devices.
+        </section>
+      ) : (
+        <>
+          <section>
+            <div className="line">
+              <h2>Linked Codex sessions</h2>
+              <span className="tag">{reports.state}</span>
+            </div>
+            {reports.state === "Off" ? (
+              <p>
+                To add a device, open Codex account &amp; sources → Share
+                sessions with another device. Choose the same private synced
+                folder and pairing code on both computers.
+              </p>
+            ) : (
+              <p>
+                {reports.peers.length === 1
+                  ? "1 remote report"
+                  : reports.peers.length + " remote reports"}{" "}
+                · Check the update times for each device before comparing
+                totals.
+              </p>
+            )}
+            <div className="line deviceFilters">
+              <select
+                aria-label="Device or profile"
+                value={selected}
+                onChange={(e) => select(e.target.value)}
+              >
+                <option value="">All linked devices</option>
+                {devices.map((d) => (
+                  <option key={d.device} value={d.device}>
+                    {label(d)}
+                  </option>
+                ))}
+              </select>
+              <select
+                aria-label="Calendar range"
+                value={period}
+                onChange={(e) => range(e.target.value)}
+              >
+                <option>Today</option>
+                <option value="Weekly">This week · Monday</option>
+                <option value="Monthly">This month</option>
+                <option>All recorded</option>
+              </select>
+            </div>
+            <div className="accountFacts">
+              <div>
+                <small>Measured tokens</small>
+                <strong>{fmt(stats.total)}</strong>
+              </div>
+              <div>
+                <small>API equivalent · estimated</small>
+                <strong>{usd(stats.estimate)}</strong>
+              </div>
+              <div>
+                <small>Unpriced records</small>
+                <strong>{stats.unpriced}</strong>
+              </div>
+            </div>
+            <Table
+              heads={[
+                "Device or profile",
+                "Report updated",
+                "Tokens",
+                "Est. API equivalent",
+              ]}
+              rows={active.map((d) => {
+                const s = sessionStats(d.rows);
+                return [
+                  label(d),
+                  new Date(d.updated).toLocaleString(),
+                  fmt(s.total),
+                  usd(s.estimate),
+                ];
+              })}
+            />
+            <p>
+              Times use this device’s local clock. Repeated event IDs count
+              once, preferring local records. Reports show measured Codex events
+              only. Labels identify profiles, not verified people.
+            </p>
+          </section>
+          <section>
+            <h2>Sessions by device</h2>
+            <Table
+              heads={[
+                "Profile",
+                "Session reference",
+                "Last activity",
+                "Input",
+                "Output",
+                "Measured",
+                "API equivalent (est.)",
+                "Unpriced",
+              ]}
+              rows={sessions.map((s) => [
+                s.name,
+                <span title={s.id}>{s.id.slice(0, 12)}</span>,
+                clock(s.last),
+                fmt(s.input),
+                fmt(s.output),
+                fmt(s.total),
+                usd(s.estimate),
+                s.unpriced,
+              ])}
+            />
+            <p>
+              Session references are pseudonymous. Estimated costs include
+              priced records only. Subscription charges are not allocated to
+              sessions.
+            </p>
+          </section>
+        </>
+      )}
+    </>
+  );
+}
+
 function Table({ heads, rows }: { heads: string[]; rows: ReactNode[][] }) {
   return (
     <div className="scroll">
@@ -155,7 +388,7 @@ function Trend({
   const series = days.map((day) => {
     const a = rows.filter(
       (r) =>
-        bucket(r.at, period) === day &&
+        bucket(localDay(r.at), period) === day &&
         r.quality === "measured" &&
         r.input !== null &&
         r.output !== null,
@@ -359,14 +592,34 @@ function App() {
   const { events, budgets, charges, limits, now, demo, account } = data;
   const activity = account?.daily ?? [];
   const peak = Math.max(1, ...activity.map((d) => d.tokens));
+  const today = localDay(now);
+  const endDay = page === 4 ? now.slice(0, 10) : today;
+  const device = data.scope === "device";
+  const weekly = limits.find(
+    (l) =>
+      ["Codex", "Codex account"].includes(l.source) &&
+      l.window === "Weekly" &&
+      Date.parse(l.observed) <= Date.parse(now) &&
+      Date.parse(now) < Date.parse(l.reset),
+  );
   const days = Array.from(
     { length: period === "Daily" ? 14 : period === "Weekly" ? 8 : 6 },
-    (_, j) => bucket(now, period, j),
+    (_, j) => bucket(endDay, period, j),
   ).reverse();
   const inScope = (p: string, d: string) =>
-    (!project || project === p) && d >= days[0] && d <= now.slice(0, 10);
-  const rows = events.filter((r) => inScope(r.project, r.at.slice(0, 10)));
-  const costs = charges.filter((c) => inScope(c.project, c.day));
+    (!project || project === p) && d >= days[0] && d <= endDay;
+  const rows = events.filter(
+    (r) =>
+      Date.parse(r.at) <= Date.parse(now) &&
+      inScope(r.project, page === 4 ? r.at.slice(0, 10) : localDay(r.at)),
+  );
+  const todayRows = rows.filter((r) => localDay(r.at) === today);
+  const costs = charges.filter(
+    (c) =>
+      (!project || c.project === project) &&
+      c.day >= bucket(now, period, days.length - 1) &&
+      c.day <= now.slice(0, 10),
+  );
   const active = budgets.filter((b) =>
     ["Exceeded", "Warning"].includes(b.status),
   ).length;
@@ -375,21 +628,25 @@ function App() {
   );
   const measured = rows.filter((r) => tokens([r]) !== null);
   const priced = rows.filter((r) => r.estimate !== null);
+  const agents = new Set(rows.map((r) => r.agent)).size;
   const metrics = [
     [
-      "Measured tokens",
+      "Measured · date range",
       compact(tokens(rows)),
-      measured.length + " of " + rows.length + " records",
+      measured.length +
+        " of " +
+        rows.length +
+        (rows.length === 1 ? " record" : " records"),
       Layers,
     ],
     [
       "Executions",
       fmt(runs.length),
-      new Set(rows.map((r) => r.agent)).size + " agents",
+      agents === 1 ? "1 agent" : agents + " agents",
       Workflow,
     ],
     [
-      "Actual API cost",
+      "Actual API cost · UTC",
       headline(sum(costs.map((c) => c.usd_nanos))),
       costs.length + " reported project days",
       Coins,
@@ -397,7 +654,9 @@ function App() {
     [
       "API equivalent",
       headline(sum(priced.map((r) => r.estimate))),
-      "Estimated · " + priced.length + " records",
+      "Estimated · " +
+        priced.length +
+        (priced.length === 1 ? " record" : " records"),
       Timer,
     ],
   ] as const;
@@ -436,7 +695,7 @@ function App() {
   const details = (a: Row[]) => (
     <Table
       heads={[
-        "Time · UTC",
+        "Time · local",
         "Agent",
         "Execution",
         "Project",
@@ -532,7 +791,11 @@ function App() {
                 >
                   {demo ? "Exit demo" : "View demo"}
                 </button>
-                {!demo && <small>5s refresh · {now.slice(11, 19)} UTC</small>}
+                {!demo && (
+                  <small>
+                    5s refresh · {new Date(now).toLocaleTimeString()} local
+                  </small>
+                )}
                 <button aria-label="Refresh" onClick={() => load(demo)}>
                   <RefreshCw size={16} />
                 </button>
@@ -578,12 +841,50 @@ function App() {
         {page < 5 && (
           <p className="range">
             <CalendarDays size={15} />
-            {days[0]} — {now.slice(0, 10)} · UTC　　— unavailable · totals use
-            known values only
+            {days[0]} — {endDay} · {page === 4 ? "UTC" : "local time"} ·{" "}
+            {device ? "This device" : demo ? "Demo" : "This tracker"} · —
+            unavailable · totals use known values only
           </p>
         )}
+        {page === 7 && <GlobalUsage data={data} weekly={weekly} />}
         {page === 0 && (
           <>
+            <section className="account">
+              <div className="accountFacts">
+                <div>
+                  <small>
+                    Measured today · {device ? "this device" : "this tracker"}
+                  </small>
+                  <strong>{fmt(tokens(todayRows))}</strong>
+                  <small>
+                    Since local midnight{project ? " · selected project" : ""}
+                  </small>
+                </div>
+                <div>
+                  <small>Codex weekly allowance · account</small>
+                  <strong>
+                    {weekly
+                      ? fmt(100 - weekly.used_percent) + "% left"
+                      : "Unavailable"}
+                  </strong>
+                  <small>
+                    {weekly
+                      ? "Resets " + clock(weekly.reset) + " local"
+                      : "No active weekly snapshot"}
+                  </small>
+                </div>
+              </div>
+              {device && (
+                <p>
+                  <button className="link" onClick={() => navigate(7)}>
+                    Global usage <ArrowRight size={14} />
+                  </button>{" "}
+                  Sessions come from sources on this device. The account
+                  allowance can include other computers. Its reset does not
+                  clear recorded tokens.
+                </p>
+              )}
+            </section>
             {!events.length && (
               <section>
                 <h2>Ready for your first event</h2>
@@ -947,7 +1248,7 @@ function App() {
               )}
             </section>
             <section>
-              <h2>Subscription windows</h2>
+              <h2>Subscription windows · local time</h2>
               <Table
                 heads={[
                   "Source",
@@ -961,8 +1262,8 @@ function App() {
                   l.source,
                   l.window,
                   l.used_percent + "%",
-                  l.observed,
-                  l.reset,
+                  new Date(l.observed).toLocaleString(),
+                  new Date(l.reset).toLocaleString(),
                   new Date(l.reset) <= new Date(now) ? "Expired" : "Snapshot",
                 ])}
               />

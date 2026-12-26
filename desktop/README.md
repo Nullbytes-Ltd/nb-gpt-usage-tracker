@@ -22,6 +22,21 @@ The default reader watches the configured Codex sessions directory for desktop, 
 
 Session and cumulative token identifiers prevent duplicate events when folders overlap. The client label comes from rollout metadata, with ambiguous IDE events grouped separately. WSL labels identify the first observed copy. Older records without accessible source logs may be unclassified. This does not give Token Cat per-conversation access to ordinary ChatGPT chats.
 
+## Global usage and paired profiles
+
+The local overview and Conversations show records in the built-in tracker. Global usage separates the Codex account snapshot from measured sessions. A shared login cannot identify a person. Assign a unique label to each device or OS profile and use separate profiles for separate people. The account connection reports lifetime tokens and the percentage left in the current weekly window when available. It does not provide an exact remaining token count. Today follows the viewing device’s local calendar. Weekly allowance resets do not erase usage.
+
+To compare sessions across computers running this build, both participants must opt in.
+
+1. Choose a dedicated private folder that syncs locally on both computers. Keep it separate from Codex logs and Token Cat preferences.
+2. On the first computer, open **Codex account & sources → Share sessions with another device**. Enable sharing, enter a label, select the folder and generate a pairing code. Transfer the code privately through a password manager. Select **OK**, then **Save**.
+3. On the second computer use the same folder and code with a different label. Enable local Codex collection on each device. Reopen the dashboard from the tray and select **Global usage**.
+4. Choose a device and date range. Only Global usage combines paired sessions. The widget shows this device’s tokens, activity chart, runs, cached tokens and estimates. Its allowance bar is account-wide. The account snapshot is never added to those totals. Budgets, API charges and the local ledger stay separate. Duplicate event IDs count once, with local events preferred.
+
+Reports contain the label, event times, pseudonymous session and event IDs, measured input and output tokens, and available estimated API equivalents for all recorded local Codex sessions, including earlier activity. There are no prompts, replies, project names or raw session IDs. Only the local tracker writes its own report. The tracker checks for changes every 30 seconds while polled. Folder sync can add delay. A report timestamp indicates the last publication. Missing or older reports can leave gaps.
+
+Reports are encrypted with AES-256-GCM. The pairing code is a shared secret stored in local sources.json. Keep that file private. Anyone with the code and folder access can read and publish reports. Labels are self-assigned. Only pair trusted profiles. Disabling sharing stops updates and leaves existing files in the folder. To revoke access, remove folder permissions, retire the old folder and create a fresh code. Each snapshot supports up to 50,000 measured events and 16 MiB. Up to 12 other reports are read. Check the sharing status for skipped reports or unavailable folders.
+
 ## Updates
 
 The packaged app checks the [latest stable GitHub release](https://github.com/Nullbytes-Ltd/token-cat/releases/latest) in the background once a day. It retries failed checks hourly while open. GitHub receives a standard network request, without your tracker credentials or usage records. Turn off **Automatically check for updates** in the cat menu to disable scheduled checks. **Check for updates…** works on demand.
@@ -59,7 +74,7 @@ Drag the widget to position it. Click the diamond to pin or unpin it and the cro
 
 ## Reading the menu
 
-Token Cat refreshes the full dashboard snapshot every five seconds and on demand. Purple indicates a connection, amber indicates budget alerts and gray indicates offline or connecting. Offline mode clears old figures. Day boundaries use UTC. A dash means unavailable. API equivalents use known estimates only. Reported charges are separate, often arriving after the day ends. Only complete input and output records contribute to token totals.
+Token Cat refreshes the full dashboard snapshot every five seconds and on demand. Purple indicates a connection, amber indicates budget alerts and gray indicates offline or connecting. Offline mode clears old figures. Measured tokens, runs and estimates for today roll over at local midnight. The chart always covers the last 30 minutes. Reported charges and budgets use UTC. Codex subscription windows use the provider’s reset time. They can include other devices and never clear local history. A dash means unavailable. API equivalents use known estimates only. Reported charges are separate, often arriving after the day ends. Only complete input and output records contribute to token totals.
 
 Budget alerts cover all configured agents and their own calendar periods. The menu shows up to three alerts and three current subscription snapshots. New alerts request a system notification where supported. OS notification preferences apply. Use the dashboard for the complete list. Choose Quit Token Cat to stop polling.
 

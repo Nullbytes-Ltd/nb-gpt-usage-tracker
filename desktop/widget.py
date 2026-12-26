@@ -1,5 +1,6 @@
 """A lightweight, native floating usage meter. All artwork is drawn with Qt."""
 
+from datetime import datetime
 import sys
 import math
 from PySide6.QtCore import Qt, QPoint, QRectF, QPointF, QSettings, QTimer
@@ -262,18 +263,22 @@ class Meter(QWidget):
                 else "No tokens recorded this minute"
             )
         elif 241 <= y < 302:
-            msg = f"Estimated from {self.data['priced']} of {self.data['records']} records. Reported charges are separate."
+            msg = f"Estimated from {self.data['priced']} of {self.data['records']} records. Usage resets at local midnight. Reported charges use UTC days."
         elif 302 <= y < 366 and self.data["allowance"]:
             a = self.data["allowance"]
             msg = (
-                "Observed "
-                + a["observed"][:16].replace("T", " ")
-                + " UTC · Resets "
-                + a["reset"][:16].replace("T", " ")
-                + " UTC"
+                f"{a['used_percent']:g}% used · Observed "
+                + datetime.fromisoformat(a["observed"])
+                .astimezone()
+                .strftime("%d %b %H:%M")
+                + " · Resets "
+                + datetime.fromisoformat(a["reset"])
+                .astimezone()
+                .strftime("%d %b %H:%M")
+                + " local"
             )
         elif y < 155 and self.data["tokens"] is not None:
-            msg = f"{self.data['tokens']:,} measured tokens today · UTC"
+            msg = f"{self.data['tokens']:,} measured tokens since local midnight"
         if msg:
             QToolTip.showText(event.globalPosition().toPoint(), msg, self)
         else:
@@ -295,7 +300,7 @@ class Meter(QWidget):
             data
             and self.data
             and data["demo"] == self.data["demo"]
-            and data["stamp"][:6] == self.data["stamp"][:6]
+            and data["day"] == self.data["day"]
         ):
             diff = (data["tokens"] or 0) - (self.data["tokens"] or 0)
             if diff > 0:
@@ -341,7 +346,15 @@ class Meter(QWidget):
             color,
             True,
         )
-        text(p, 23, 53, 190, "Measured today · UTC", 13, muted)
+        text(
+            p,
+            23,
+            53,
+            190,
+            "Today · this device" if d and d["device"] else "Measured today · local",
+            13,
+            muted,
+        )
         text(p, 21, 72, 195, short(d["tokens"]) if d else "—", 39, white, True)
         text(
             p,
@@ -351,7 +364,7 @@ class Meter(QWidget):
             ("+" + short(self.delta[0]) + " tokens")
             if self.delta
             else (
-                f"{d['runs']} runs  ·  {short(d['cached'])} cached"
+                f"{d['runs']} {'run' if d['runs'] == 1 else 'runs'}  ·  {short(d['cached'])} cached"
                 if d
                 else self.reason
             ),
@@ -409,7 +422,7 @@ class Meter(QWidget):
                 (mint if j >= 25 else "#a58aff") if n else "#393954",
             )
         for i, (name, key) in enumerate(
-            [("API equivalent · est.", "cost"), ("Reported API cost", "actual")]
+            [("API equivalent · est.", "cost"), ("API cost · UTC day", "actual")]
         ):
             x = 23 + i * 171
             text(p, x, 244, 154, name, 12, muted)
@@ -422,7 +435,7 @@ class Meter(QWidget):
             23,
             307,
             211,
-            "Codex · " + a["window"] if a else "Codex allowance",
+            "Account · " + a["window"] if a else "Codex allowance",
             13,
             white,
             True,
@@ -432,19 +445,19 @@ class Meter(QWidget):
             231,
             307,
             109,
-            f"{a['used_percent']:g}% used" if a else "Unavailable",
+            f"{d['remaining']:g}% left" if a else "Unavailable",
             12,
             mint if a else muted,
             True,
             True,
         )
         pill(p, 23, 338, 317, 8, 4, "#30304c")
-        if a and a["used_percent"] > 0:
+        if a and d["remaining"] > 0:
             pill(
                 p,
                 23,
                 338,
-                317 * a["used_percent"] / 100,
+                317 * d["remaining"] / 100,
                 8,
                 4,
                 mint if a["used_percent"] < 80 else gold,

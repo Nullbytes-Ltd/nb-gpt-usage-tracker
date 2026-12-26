@@ -42,13 +42,15 @@ def count(n):
     return "—" if n is None else f"{n:,}"
 
 
-def summary(data):
+def summary(data, zone=None):
     now = datetime.fromisoformat(data["now"]).astimezone(UTC)
-    day = now.date().isoformat()
+    local = now.astimezone(zone)
+    day = local.date()
     rows = [
         r
         for r in data["events"]
-        if r["at"][:10] == day and datetime.fromisoformat(r["at"]) <= now
+        if (at := datetime.fromisoformat(r["at"])) <= now
+        and at.astimezone(zone).date() == day
     ]
     complete = [r for r in rows if None not in (r["input"], r["output"])]
     measured = [r for r in complete if r["quality"] == "measured"]
@@ -57,7 +59,9 @@ def summary(data):
         r["input"] + r["output"] for r in complete if r["quality"] == "estimated"
     )
     runs = len({(r["project"], r["agent"], r["execution"]) for r in rows})
-    charges = [c["usd_nanos"] for c in data["charges"] if c["day"] == day]
+    charges = [
+        c["usd_nanos"] for c in data["charges"] if c["day"] == now.date().isoformat()
+    ]
     equiv = [r["estimate"] for r in rows if r["estimate"] is not None]
     alerts = sorted(
         (b["agent"], b["status"])
@@ -88,10 +92,10 @@ def summary(data):
         if 0 <= minute < 30 and at <= now:
             bars[29 - minute] += r["input"] + r["output"]
     values = [
-        ("Measured tokens", count(tokens)),
+        ("Measured · local sources", count(tokens)),
         ("Estimated tokens", count(estimates)),
         ("Executions", count(runs)),
-        ("Reported API cost", money(total(charges))),
+        ("API cost (UTC day)", money(total(charges))),
         ("API equivalent (est.)", money(total(equiv))),
     ]
     coverage = f"{len(measured)}/{len(rows)} measured · {len(equiv)} priced · {len(charges)} project charges"
@@ -99,6 +103,7 @@ def summary(data):
         bars=bars,
         allowance=allowance,
         tokens=tokens,
+        remaining=round(100 - allowance["used_percent"], 6) if allowance else None,
         runs=runs,
         priced=len(equiv),
         records=len(rows),
@@ -118,6 +123,8 @@ def summary(data):
         coverage=coverage,
         alerts=alerts,
         windows=windows,
-        stamp=now.strftime("%d %b · %H:%M UTC"),
+        stamp=local.strftime("%d %b · %H:%M local"),
+        day=day.isoformat(),
+        device=data.get("scope") == "device",
         demo=data["demo"],
     )

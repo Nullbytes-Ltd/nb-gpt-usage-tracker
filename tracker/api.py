@@ -57,7 +57,14 @@ def assess(b, rows, now):
 
 
 def create(
-    url=None, token=None, *, desktop_router=None, sessions=None, extra=(), account=None
+    url=None,
+    token=None,
+    *,
+    desktop_router=None,
+    sessions=None,
+    extra=(),
+    account=None,
+    reports=None,
 ):
     status = {"Codex": "Off", "OpenAI billing": "Off"}
 
@@ -240,6 +247,12 @@ def create(
         return dict(
             now=now,
             account=profile,
+            reports=reports(events) if reports and not demo_mode else None,
+            scope="demo"
+            if demo_mode
+            else "device"
+            if desktop_router is not None
+            else "tracker",
             collectors={} if demo_mode else dict(status),
             events=sorted(events, key=lambda e: e["at"], reverse=True),
             charges=charges,

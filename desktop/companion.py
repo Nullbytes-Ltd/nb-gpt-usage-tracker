@@ -1,6 +1,8 @@
 """Windows system tray and macOS menu bar companion."""
 
 import json, os, sys
+from pathlib import Path
+from tempfile import NamedTemporaryFile
 from PySide6.QtCore import Qt, QTimer, QUrl
 from PySide6.QtGui import (
     QDesktopServices,
@@ -205,10 +207,15 @@ class Tracker:
         dialog = Sources(self.local.options)
         if not dialog.exec() or dialog.options == self.local.options:
             return
-        temp = self.source_file.with_suffix(".tmp")
         try:
-            temp.write_text(json.dumps(dialog.options), encoding="utf-8")
-            temp.replace(self.source_file)
+            with NamedTemporaryFile(
+                mode="w", encoding="utf-8", dir=self.source_file.parent, delete=False
+            ) as temp:
+                json.dump(dialog.options, temp)
+            try:
+                os.replace(temp.name, self.source_file)
+            finally:
+                Path(temp.name).unlink(missing_ok=True)
         except OSError:
             QMessageBox.warning(None, "Token Cat", "Cannot save source preferences.")
             return

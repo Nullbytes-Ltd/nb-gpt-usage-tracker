@@ -20,6 +20,8 @@ Codex logs can be incomplete. Native ChatGPT conversations are unavailable. Toke
 
 ## Optional self-hosting
 
+In the source build, [Global usage](desktop/README.md#global-usage-and-paired-profiles) compares opt-in session reports from multiple devices. Measured activity rolls over at local midnight. Account allowance resets follow Codex. Budget periods and billed project days remain in UTC.
+
 For a shared ledger or an always-on API, run the MIT-licensed tracker separately and connect Token Cat to it.
 
 ### Run with Docker Compose

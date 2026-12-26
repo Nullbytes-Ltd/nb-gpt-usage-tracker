@@ -1,6 +1,7 @@
 """Per-user desktop sources. Only explicitly selected extra roots are monitored."""
 
 import json
+import secrets
 from pathlib import Path
 import re
 import sys
@@ -62,6 +63,7 @@ def folder_path(name):
 class Sources(QDialog):
     def __init__(self, options):
         super().__init__()
+        self.sharing = options.get("sharing")
         self.setWindowTitle("Token Cat · Codex sources")
         self.setMinimumWidth(490)
         layout = QVBoxLayout(self)
@@ -116,10 +118,102 @@ class Sources(QDialog):
         note(
             "Choose only your own Codex sessions folders. Logs can contain private text. Removing a folder stops collection and keeps earlier events. Saving restarts the local tracker. Reopen the dashboard from the cat menu."
         )
+        self.share_button = QPushButton(
+            "Shared sessions · on"
+            if self.sharing
+            else "Share sessions with another device…"
+        )
+        self.share_button.clicked.connect(self.configure_sharing)
+        layout.addWidget(self.share_button)
         actions = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
         actions.accepted.connect(self.save)
         actions.rejected.connect(self.reject)
         layout.addWidget(actions)
+
+    def configure_sharing(self):
+        existing = self.sharing or {}
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Token Cat · Shared sessions")
+        dialog.setMinimumWidth(475)
+        layout = QVBoxLayout(dialog)
+        notice = QLabel(
+            "Use a private synced folder dedicated to this group. Anyone with the folder and pairing code can read or publish reports. All recorded Codex sessions, including earlier activity, share timestamps, pseudonymous IDs, token counts and estimated costs. No messages or sign-in credentials are shared. The pairing code stays in local preferences. Turning sharing off leaves previous reports in the folder."
+        )
+        notice.setWordWrap(True)
+        layout.addWidget(notice)
+        enabled = QCheckBox("Share this profile’s session usage")
+        enabled.setChecked(bool(existing))
+        layout.addWidget(enabled)
+        name = QLineEdit(existing.get("name", ""))
+        name.setPlaceholderText("Device or profile label, e.g. Sam’s Mac")
+        name.setMaxLength(36)
+        layout.addWidget(name)
+        folder = QLineEdit(existing.get("folder", ""))
+        folder.setReadOnly(True)
+        layout.addWidget(folder)
+        browse = QPushButton("Select private synced folder…")
+
+        def select_folder():
+            path = QFileDialog.getExistingDirectory(dialog, "Private synced folder")
+            if path:
+                folder.setText(path)
+
+        browse.clicked.connect(select_folder)
+        layout.addWidget(browse)
+        code = QLineEdit(existing.get("code", ""))
+        code.setPlaceholderText("Paste pairing code from the first device")
+        code.setEchoMode(QLineEdit.Password)
+        layout.addWidget(code)
+        reveal = QCheckBox("Show pairing code")
+        reveal.toggled.connect(
+            lambda visible: code.setEchoMode(
+                QLineEdit.Normal if visible else QLineEdit.Password
+            )
+        )
+        layout.addWidget(reveal)
+        generate = QPushButton("Generate code on first device")
+        generate.clicked.connect(lambda: code.setText(secrets.token_hex(32)))
+        generate.setEnabled(not bool(existing))
+        layout.addWidget(generate)
+        actions = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        actions.rejected.connect(dialog.reject)
+
+        def accept():
+            if enabled.isChecked():
+                path = Path(folder.text())
+                if (
+                    not name.text().strip()
+                    or not name.text().strip().isprintable()
+                    or not re.fullmatch("[a-f0-9]{64}", code.text().strip())
+                    or not path.is_absolute()
+                    or not path.is_dir()
+                    or path.name.lower() in ("sessions", ".codex")
+                    or path == Path.home()
+                ):
+                    QMessageBox.warning(
+                        dialog,
+                        "Shared sessions",
+                        "Choose a dedicated folder, a label and a valid pairing code.",
+                    )
+                    return
+                self.sharing = dict(
+                    folder=str(path),
+                    name=name.text().strip(),
+                    code=code.text().strip(),
+                    device=existing.get("device") or secrets.token_hex(16),
+                )
+            else:
+                self.sharing = None
+            self.share_button.setText(
+                "Shared sessions · on"
+                if self.sharing
+                else "Share sessions with another device…"
+            )
+            dialog.accept()
+
+        actions.accepted.connect(accept)
+        layout.addWidget(actions)
+        dialog.exec()
 
     def choose_cli(self):
         value, _ = QFileDialog.getOpenFileName(
@@ -178,6 +272,7 @@ class Sources(QDialog):
             )
             return
         self.options = {
+            "sharing": self.sharing,
             "cli": cli,
             "account": self.account.isChecked(),
             "folders": self.paths(),
