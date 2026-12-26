@@ -23,6 +23,9 @@ def wait():
 
 
 if __name__ == "__main__":
+    import faulthandler
+
+    faulthandler.dump_traceback_later(75, repeat=True)
     sock = socket.socket()
     sock.bind(("127.0.0.1", 0))
     os.environ["TRACKER_URL"] = f"http://127.0.0.1:{sock.getsockname()[1]}"
@@ -41,8 +44,11 @@ if __name__ == "__main__":
             break
         time.sleep(0.01)
     assert server.started
+    print("Local test server ready")
     app = QApplication([])
+    print("Qt platform", app.platformName())
     widget = Tracker()
+    print("Tray and widget initialized")
     wait()
     assert "rejected" in widget.status.text()
     widget.token.setText("test")
@@ -86,6 +92,7 @@ if __name__ == "__main__":
     assert "Offline" in widget.status.text() and not widget.metrics[0].isVisible()
     assert widget.widget.data is None
     widget.tray.hide()
+    faulthandler.cancel_dump_traceback_later()
     del api, server, thread
     import gc
 
