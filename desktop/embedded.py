@@ -14,6 +14,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import URL
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 import uvicorn
+from codex_account import read_account
 
 if not getattr(sys, "frozen", False):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -33,7 +34,10 @@ def data_dir():
 
 
 class Local:
-    def __init__(self, path, codex):
+    def __init__(self, path, codex, options=None):
+        self.options = options or {}
+        self.account = {"state": "Connecting"}
+        self.end_poll = threading.Event()
         path.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.lock = QLockFile(str(path / "tracker.lock"))
         self.lock.setStaleLockTime(0)
@@ -51,6 +55,16 @@ class Local:
             self.close()
             raise
 
+    def poll(self):
+        while not self.end_poll.is_set():
+            try:
+                self.account = read_account(self.end_poll, self.options.get("cli", ""))
+            except FileNotFoundError:
+                self.account = {"state": "Codex executable not found"}
+            except Exception:
+                self.account = {"state": "Unavailable · retrying"}
+            self.end_poll.wait(300)
+
     def start(self, path):
         router = APIRouter()
         router.add_api_route(
@@ -67,6 +81,8 @@ class Local:
             self.key,
             desktop_router=router,
             sessions=sessions if self.codex else "",
+            extra=self.options.get("folders", []),
+            account=(lambda: self.account) if self.options.get("account") else None,
         )
         app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1"])
         self.sock = socket.socket()
@@ -94,6 +110,8 @@ class Local:
             if not self.worker.is_alive() or time.monotonic() > deadline:
                 raise RuntimeError("The built-in tracker could not start.")
             time.sleep(0.01)
+        if self.options.get("account"):
+            threading.Thread(target=self.poll, daemon=True).start()
 
     def launch_url(self, demo=False):
         ticket = secrets.token_urlsafe(32)
@@ -117,6 +135,7 @@ class Local:
         )
 
     def close(self):
+        self.end_poll.set()
         if hasattr(self, "server"):
             self.server.should_exit = True
         if hasattr(self, "worker") and self.worker.is_alive():

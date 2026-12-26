@@ -15,8 +15,9 @@ import time
 from zipfile import ZipFile
 
 import httpx
+from release_auth import verify
 
-VERSION = "0.2.3"
+VERSION = "0.3.0"
 REPO = "Nullbytes-Ltd/token-cat"
 LATEST = f"https://api.github.com/repos/{REPO}/releases/latest"
 DOWNLOAD = f"https://github.com/{REPO}/releases/download"
@@ -59,13 +60,14 @@ def select_release(info, suffix, current=VERSION):
 
 def check():
     with httpx.Client(trust_env=False, timeout=15) as client:
-        return select_release(client.get(LATEST).raise_for_status().json(), target())
+        release = select_release(client.get(LATEST).raise_for_status().json(), target())
+        if release:
+            authenticate(client, release)
+        return release
 
 
-def download(release, path, client):
-    tag, name, size, expected = release
+def fetch(client, tag, name, maximum):
     url = f"{DOWNLOAD}/{tag}/{name}"
-    digest = hashlib.sha256()
     for _ in range(4):
         with client.stream("GET", url) as response:
             if response.is_redirect:
@@ -78,16 +80,30 @@ def download(release, path, client):
                 url = new
                 continue
             response.raise_for_status()
-            with path.open("xb") as output:
-                for chunk in response.iter_bytes(65536):
-                    if output.tell() + len(chunk) > size:
-                        raise ValueError("Unexpected package size")
-                    digest.update(chunk)
-                    output.write(chunk)
-            if path.stat().st_size != size or digest.hexdigest() != expected:
-                raise ValueError("Release verification failed")
+            total = 0
+            for chunk in response.iter_bytes(65536):
+                total += len(chunk)
+                if total > maximum:
+                    raise ValueError("Unexpected package size")
+                yield chunk
             return
     raise ValueError("Too many redirects")
+
+
+def authenticate(client, release):
+    doc = b"".join(fetch(client, release[0], "token-cat-update.json", 16384))
+    verify(doc, release)
+
+
+def download(release, path, client):
+    tag, name, size, expected = release
+    digest = hashlib.sha256()
+    with path.open("xb") as output:
+        for chunk in fetch(client, tag, name, size):
+            digest.update(chunk)
+            output.write(chunk)
+    if path.stat().st_size != size or digest.hexdigest() != expected:
+        raise ValueError("Release verification failed")
 
 
 def unpack_windows(package, dest):
@@ -179,6 +195,7 @@ def prepare(release, data):
             httpx.Client(timeout=45, trust_env=False) as client,
         ):
             package = Path(tmp) / release[1]
+            authenticate(client, release)
             download(release, package, client)
             new = stage / "new"
             new.mkdir()

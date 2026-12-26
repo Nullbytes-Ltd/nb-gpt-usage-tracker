@@ -25,6 +25,7 @@ from embedded import Local, data_dir
 from login_item import login_item
 from update_menu import UpdateMenu, acknowledge
 from updates import VERSION
+from sources import Sources, read_options
 
 
 from widget import Meter, icon
@@ -34,11 +35,14 @@ class Tracker:
     def __init__(self):
         self.local = None
         self.preference = data_dir() / "codex.enabled"
+        self.source_file = data_dir() / "sources.json"
         if os.getenv("TRACKER_URL"):
             self.base = origin(os.environ["TRACKER_URL"])
             self.key = os.getenv("TRACKER_TOKEN", "")
         else:
-            self.local = Local(data_dir(), self.read_preference())
+            self.local = Local(
+                data_dir(), self.read_preference(), read_options(self.source_file)
+            )
             self.base, self.key = self.local.base, self.local.key
         QApplication.instance().aboutToQuit.connect(self.stop)
         self.demo = False
@@ -53,7 +57,7 @@ class Tracker:
         self.menu.addSeparator()
         self.metrics = [self.label() for _ in range(6)]
         self.menu.addSeparator()
-        self.notices = [self.label() for _ in range(9)]
+        self.notices = [self.label() for _ in range(10)]
         self.menu.addSeparator()
         self.widget = Meter(self.dashboard, self.refresh, self.configure)
         self.visibility = self.menu.addAction("Show Token Cat", self.toggle_widget)
@@ -69,6 +73,9 @@ class Tracker:
         self.menu.addAction("Open dashboard", self.dashboard)
         self.menu.addAction("Refresh now", self.refresh)
         self.menu.addAction("Connection…", self.configure)
+        self.source_action = self.menu.addAction(
+            "Codex account && sources…", self.sources
+        )
         if getattr(sys, "frozen", False) and "--smoke" not in sys.argv:
             self.updates = UpdateMenu(self.menu, data_dir())
         quit_action = self.menu.addAction("Quit Token Cat", QApplication.quit)
@@ -165,6 +172,7 @@ class Tracker:
             QMessageBox.warning(None, "Token Cat", str(exc))
 
     def sync_menu(self):
+        self.source_action.setEnabled(self.local is not None)
         if getattr(sys, "frozen", False):
             try:
                 self.login_action.setChecked(login_item())
@@ -191,6 +199,22 @@ class Tracker:
         if sys.platform == "win32" and reason == QSystemTrayIcon.Trigger:
             self.toggle_widget()
 
+    def sources(self):
+        if not self.local:
+            return
+        dialog = Sources(self.local.options)
+        if not dialog.exec() or dialog.options == self.local.options:
+            return
+        temp = self.source_file.with_suffix(".tmp")
+        try:
+            temp.write_text(json.dumps(dialog.options), encoding="utf-8")
+            temp.replace(self.source_file)
+        except OSError:
+            QMessageBox.warning(None, "Token Cat", "Cannot save source preferences.")
+            return
+        self.reset_options()
+        self.connect()
+
     def configure(self):
         if sys.platform == "darwin" and not self.widget.isVisible():
             self.widget.show()
@@ -213,10 +237,13 @@ class Tracker:
         try:
             if self.builtin.isChecked():
                 enabled = self.codex.isChecked()
-                if self.local and self.local.codex != enabled:
+                options = read_options(self.source_file)
+                if self.local and (
+                    self.local.codex != enabled or self.local.options != options
+                ):
                     self.stop()
                 if not self.local:
-                    self.local = Local(data_dir(), enabled)
+                    self.local = Local(data_dir(), enabled, options)
                 base, key = self.local.base, self.local.key
                 self.preference.write_bytes(b"yes" if enabled else b"no")
             else:
@@ -330,6 +357,7 @@ class Tracker:
         if not self.demo:
             notices += [
                 "Codex · " + data["collector"],
+                "Account · " + (data["account"] or "Off"),
                 "API billing · " + data["billing"],
             ]
         for group, texts in [(self.metrics, lines), (self.notices, notices)]:

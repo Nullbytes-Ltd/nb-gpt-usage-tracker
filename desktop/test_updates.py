@@ -1,4 +1,9 @@
 import hashlib
+import json
+from unittest.mock import patch
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from release_auth import SUFFIXES, verify
 from pathlib import Path
 import sqlite3
 import tempfile
@@ -17,17 +22,17 @@ class Updates(unittest.TestCase):
         self.path = Path(tmp.name)
         self.suffix = "windows-x64.zip"
         self.asset = dict(
-            name="token-cat-v0.2.10-windows-x64.zip",
+            name="token-cat-v0.3.10-windows-x64.zip",
             size=3,
             state="uploaded",
             digest="sha256:" + hashlib.sha256(b"zip").hexdigest(),
         )
         self.info = dict(
-            tag_name="v0.2.10", draft=False, prerelease=False, assets=[self.asset]
+            tag_name="v0.3.10", draft=False, prerelease=False, assets=[self.asset]
         )
 
     def test_versions(self):
-        for current in ("0.2.10", "0.3.0", "1.0.1"):
+        for current in ("0.3.10", "0.4.0", "1.0.1"):
             self.assertIsNone(select_release(self.info, self.suffix, current))
         for change in (
             dict(draft=True),
@@ -35,7 +40,7 @@ class Updates(unittest.TestCase):
             dict(tag_name="v0.3.0-beta"),
         ):
             self.assertIsNone(select_release({**self.info, **change}, self.suffix))
-        self.assertEqual(select_release(self.info, self.suffix, "0.2.9")[0], "v0.2.10")
+        self.assertEqual(select_release(self.info, self.suffix, "0.3.9")[0], "v0.3.10")
         with self.assertRaises(ValueError):
             select_release(self.info, "macos-arm64.dmg")
         self.asset["digest"] = None
@@ -62,6 +67,41 @@ class Updates(unittest.TestCase):
                 else:
                     with self.assertRaises(ValueError):
                         download(release, out, client)
+
+    def test_signed_manifest(self):
+        release = select_release(self.info, self.suffix)
+        tag, name, size, digest = release
+        key = Ed25519PrivateKey.generate()
+        payload = json.dumps(
+            {
+                "repo": "Nullbytes-Ltd/token-cat",
+                "format": 1,
+                "version": tag,
+                "files": {
+                    f"token-cat-{tag}-{s}": {"size": size, "sha256": digest}
+                    for s in SUFFIXES
+                },
+            }
+        )
+        envelope = {"payload": payload, "signature": key.sign(payload.encode()).hex()}
+        signed = json.dumps(envelope).encode()
+        with self.assertRaises(InvalidSignature):
+            verify(signed, release)
+        with patch(
+            "release_auth.PUBLIC_KEY", key.public_key().public_bytes_raw().hex()
+        ):
+            verify(signed, release)
+            for other in [
+                ("v9.9.9", name, size, digest),
+                (tag, name, size + 1, digest),
+                (tag, name, size, "0" * 64),
+                (tag, "foreign", size, digest),
+            ]:
+                with self.assertRaises(ValueError):
+                    verify(signed, other)
+            envelope["payload"] += " "
+            with self.assertRaises(InvalidSignature):
+                verify(json.dumps(envelope), release)
 
     def test_architecture(self):
         binary = self.path / "Token Cat"

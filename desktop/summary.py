@@ -75,7 +75,7 @@ def summary(data):
             windows.append(
                 f"{limit['source']} · {limit['window']} · {limit['used_percent']:g}% used"
             )
-            if limit["source"] == "Codex" and (
+            if limit["source"] in ("Codex", "Codex account") and (
                 not allowance or limit["window"] == "Weekly"
             ):
                 allowance = limit
@@ -103,6 +103,13 @@ def summary(data):
         priced=len(equiv),
         records=len(rows),
         collector=data.get("collectors", {}).get("Codex", "Off"),
+        account=" · ".join(
+            str(x)
+            for x in [
+                (data.get("account") or {}).get(k) for k in ("state", "method", "plan")
+            ]
+            if x
+        ),
         billing=data.get("collectors", {}).get("OpenAI billing", "Off"),
         cached=total(r.get("cached") for r in measured),
         cost=total(equiv),

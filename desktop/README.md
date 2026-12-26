@@ -1,4 +1,4 @@
-# Token Cat desktop · 0.2.3
+# Token Cat desktop · 0.3.0
 
 Token Cat includes the tracker, SQLite storage and web dashboard. Launch the app directly. You need no separate server, Docker, Python or API key for local Codex usage.
 
@@ -12,13 +12,25 @@ Choose Apple menu → About This Mac. Download the arm64 DMG for an Apple chip o
 
 Use the cat in the menu bar to show, hide or pin Token Cat, refresh data, change the connection, open the dashboard or quit. There is no Dock icon. The unpinned widget can sit behind other windows. Pin it to keep it above ordinary windows. Widget graphics and icons render at the display’s pixel density.
 
+## Codex account and sources
+
+Sign in using the official Codex app or CLI. With the built-in tracker selected, open **Codex account & sources…** in the tray or menu bar and enable account usage. Select the trusted native codex or codex.exe executable if detection fails. Choose **Save**, then reopen the dashboard and select **Data sources**. The account connection is optional and separate from local log collection.
+
+Token Cat starts a short-lived Codex App Server over standard input and output every five minutes. It requests account status, rate limits and account usage. The current CLI profile can differ from the account in a particular IDE, WSL distribution or desktop workspace. Sign in through Codex to change it. Token Cat does not read auth.json, copy login tokens, or request thread content. The dashboard receives only the sign-in type, plan, available usage aggregates and allowance snapshots. Account summaries stay in memory and never contribute to event totals, API charges or budgets. Missing fields mean unavailable. Older clients may lack one or more methods. Tested with Codex CLI 0.179.0.
+
+The default reader watches the configured Codex sessions directory for desktop, CLI and VS Code rollouts. For another VS Code profile choose **Add sessions folder…** and select its `sessions` directory. On Windows choose **Add WSL…**, select your distribution, then open `/home/<user>/.codex/sessions` or the appropriate custom Codex home. Opening or polling a WSL path may start that distribution. Do not select another user's folder. Additional roots have independent collection switches through the list. Remove a folder and save to stop monitoring it. No SSH or remote-container connection is opened.
+
+Session and cumulative token identifiers prevent duplicate events when folders overlap. The client label comes from rollout metadata, with ambiguous IDE events grouped separately. WSL labels identify the first observed copy. Older records without accessible source logs may be unclassified. This does not give Token Cat per-conversation access to ordinary ChatGPT chats.
+
 ## Updates
 
 The packaged app checks the [latest stable GitHub release](https://github.com/Nullbytes-Ltd/token-cat/releases/latest) in the background once a day. It retries failed checks hourly while open. GitHub receives a standard network request, without your tracker credentials or usage records. Turn off **Automatically check for updates** in the cat menu to disable scheduled checks. **Check for updates…** works on demand.
 
+From v0.3.0 the installed app verifies the Ed25519 signature on token-cat-update.json with the public key embedded in the app, before offering an update and again before downloading it. The signed release tag, file name, size and digest must match. A missing or invalid manifest blocks the update. The first install and upgrades from v0.2.3 still rely on a trusted download. Manifest signing is independent of Authenticode and Apple Developer ID.
+
 Choose **Update and restart** to download the matching package. Token Cat checks its size and SHA-256 digest against GitHub release metadata, tests it using a temporary ledger, then quits. The updater makes a verified SQLite snapshot in the data folder under `backups` before replacing the app. It keeps your data and preferences in place. If startup fails, it attempts to restore the prior application. Reopen the dashboard from the cat menu. Manually entered remote connection settings last until restart.
 
-Keep the app in its own writable installation folder, separate from the data directory. On Windows the updater replaces Token Cat.exe and _internal. On Mac it replaces Token Cat.app. If the folder is read-only, download the release manually and replace the old app after quitting. Protect your backups and remove older copies when you no longer need them. A remote server manages its own backups. The updater trusts this GitHub repository and GitHub's published checksums. These builds do not have a verified publisher signature.
+Keep the app in its own writable installation folder, separate from the data directory. On Windows the updater replaces Token Cat.exe and _internal. On Mac it replaces Token Cat.app. If the folder is read-only, download the release manually and replace the old app after quitting. Protect your backups and remove older copies when you no longer need them. A remote server manages its own backups.
 
 ## Start at login
 

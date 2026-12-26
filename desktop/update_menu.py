@@ -97,18 +97,15 @@ class UpdateMenu(QObject):
                 QMessageBox.warning(
                     None,
                     "Token Cat",
-                    "Could not prepare the update. Check your connection, available space and installation folder permissions. You can also download the release manually. ("
+                    "Update blocked. Check the release signature, network, disk space and folder permissions. ("
                     + error
                     + ")",
-                )
-                QDesktopServices.openUrl(
-                    QUrl(f"https://github.com/{REPO}/releases/latest")
                 )
             elif self.manual:
                 QMessageBox.warning(
                     None,
                     "Token Cat",
-                    "Could not check for a verified release on GitHub. Try again later.",
+                    "Could not verify a signed release. No update was installed. Try again later.",
                 )
             return
         self.settings.setValue("lastCheck", time.time())
