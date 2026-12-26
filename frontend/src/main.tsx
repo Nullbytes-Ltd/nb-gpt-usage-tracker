@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import {
-  Activity,
+  Cat,
   LayoutDashboard,
   MessagesSquare,
   Workflow,
@@ -329,7 +329,7 @@ function App() {
   if (!data)
     return (
       <main>
-        <h1>nb-gpt · Usage tracker</h1>
+        <h1>Token Cat · Usage tracker</h1>
         {error && (
           <form
             onSubmit={(e) => {
@@ -474,9 +474,9 @@ function App() {
     <>
       <aside>
         <div className="brand">
-          <Activity size={34} />
+          <Cat size={34} />
           <div>
-            nb-gpt<small>Usage tracker</small>
+            Token Cat<small>Usage tracker</small>
           </div>
         </div>
         <label>WORKSPACE</label>
@@ -495,7 +495,7 @@ function App() {
           );
         })}
         <footer>
-          <small>nb-gpt-usage-tracker</small>v0.2.0
+          <small>Token Cat</small>v0.2.2
         </footer>
       </aside>
       <main>
