@@ -42,6 +42,7 @@ class Event(Context):
     input: Count | None = None
     output: Count | None = None
     cached: Count | None = None
+    cache_write: Count | None = None
     reasoning: Count | None = None
 
     @model_validator(mode="after")
@@ -64,10 +65,13 @@ class Event(Context):
                 and row["at"][:10] >= p["from"]
                 and None not in (self.input, self.output, self.cached)
             ):
+                if "long" in p and self.cache_write != 0:
+                    break
+                rates = p["long"] if self.input > p.get("threshold", 10**12) else p
                 row.update(
-                    estimate=(self.input - self.cached) * p["input"]
-                    + self.cached * p["cached"]
-                    + self.output * p["output"],
+                    estimate=(self.input - self.cached) * rates["input"]
+                    + self.cached * rates["cached"]
+                    + self.output * rates["output"],
                     version=p["version"],
                 )
                 break
@@ -76,6 +80,7 @@ class Event(Context):
 
 class Detail(BaseModel):
     cached_tokens: Count | None = None
+    cache_write_tokens: Count | None = None
     reasoning_tokens: Count | None = None
 
 
@@ -126,6 +131,7 @@ class OpenAI(Context):
             input=i,
             output=o,
             cached=a and a.cached_tokens,
+            cache_write=a and a.cache_write_tokens,
             reasoning=b and b.reasoning_tokens,
             quality="unavailable" if i is None and o is None else "measured",
         )

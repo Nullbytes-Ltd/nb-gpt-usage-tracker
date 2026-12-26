@@ -1,6 +1,8 @@
 import json
 import os
 import secrets
+from contextlib import asynccontextmanager
+from . import collect
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -55,10 +57,25 @@ def assess(b, rows, now):
 
 
 def create(url=None, token=None):
-    app = FastAPI(title="nb-gpt-usage-tracker", version="0.1.0")
+    status = {"Codex": "Off", "OpenAI billing": "Off"}
+
+    @asynccontextmanager
+    async def lifespan(app):
+        shutdown = collect.start(ingest, record_limit, record_charge, status)
+        try:
+            yield
+        finally:
+            shutdown()
+            db.dispose()
+
+    app = FastAPI(title="nb-gpt-usage-tracker", version="0.2.0", lifespan=lifespan)
     db = create_engine(url or os.getenv("DATABASE_URL", "sqlite:///usage.db"))
     schema.create_all(db)
     key = token if token is not None else os.getenv("TRACKER_TOKEN", "")
+    if not key and (os.getenv("NB_CODEX_SESSIONS") or os.getenv("NB_OPENAI_ADMIN_KEY")):
+        raise ValueError(
+            "Set TRACKER_TOKEN before enabling local telemetry or billing sync"
+        )
 
     def authorize(request: Request):
         if key and not secrets.compare_digest(
@@ -69,7 +86,7 @@ def create(url=None, token=None):
 
     auth = [Depends(authorize)]
 
-    def put(kind, identity, payload, replace=False):
+    def put(kind, identity, payload, replace=False, automated=False):
         ident = json.dumps(identity, ensure_ascii=False, separators=(",", ":"))
         if len(ident) > 700:
             raise HTTPException(422, "Identity too long")
@@ -80,6 +97,12 @@ def create(url=None, token=None):
                 if old is not None:
                     if old == payload:
                         return old
+                    if (
+                        automated
+                        and kind == "charge"
+                        and old["reference"] != payload["reference"]
+                    ):
+                        raise ValueError("Manual charge exists")
                     if kind == "event" and all(
                         old.get(k) == v
                         for k, v in payload.items()
@@ -89,6 +112,8 @@ def create(url=None, token=None):
                     if kind == "limit" and datetime.fromisoformat(
                         old["observed"]
                     ) > datetime.fromisoformat(payload["observed"]):
+                        if automated:
+                            return old
                         raise HTTPException(409, "Outdated observation")
                     if not replace:
                         raise HTTPException(409, "Conflicting record")
@@ -102,6 +127,24 @@ def create(url=None, token=None):
         except IntegrityError:
             raise HTTPException(409, "Concurrent write, retry")
         return payload
+
+    def record_limit(data):
+        put(
+            "limit",
+            [data.source, data.window],
+            data.model_dump(mode="json"),
+            True,
+            True,
+        )
+
+    def record_charge(data):
+        put(
+            "charge",
+            [data.project, str(data.day)],
+            data.model_dump(mode="json"),
+            True,
+            True,
+        )
 
     @app.post("/api/events", dependencies=auth)
     def ingest(event: Event):
@@ -162,6 +205,7 @@ def create(url=None, token=None):
             )
         return dict(
             now=now,
+            collectors={} if demo_mode else dict(status),
             events=sorted(events, key=lambda e: e["at"], reverse=True),
             charges=charges,
             limits=limits,
