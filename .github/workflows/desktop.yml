@@ -10,9 +10,17 @@ permissions:
 jobs:
   companion:
     strategy:
+      fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest]
+        include:
+          - os: windows-latest
+            arch: x64
+          - os: macos-26
+            arch: arm64
+          - os: macos-26-intel
+            arch: x86_64
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -23,11 +31,26 @@ jobs:
       - run: python desktop/check_connection.py
         env:
           PYTHONPATH: .
-          QT_QPA_PLATFORM: offscreen
-      - run: python -m PyInstaller desktop/companion.spec
-      - if: runner.os == 'macOS'
-        run: ditto -c -k --keepParent dist/nb-gpt.app nb-gpt-mac.zip
+          QT_QPA_PLATFORM: ${{ runner.os == 'macOS' && 'cocoa' || 'windows' }}
+          QT_SCALE_FACTOR: '2'
+          WIDGET_PREVIEW: widget.png
       - uses: actions/upload-artifact@v7
         with:
-          name: nb-gpt-${{ runner.os }}
-          path: ${{ runner.os == 'macOS' && 'nb-gpt-mac.zip' || 'dist/nb-gpt' }}
+          name: preview-${{ matrix.arch }}
+          path: widget.png
+          if-no-files-found: error
+      - run: python -m PyInstaller desktop/companion.spec
+      - if: runner.os == 'macOS'
+        run: bash desktop/package-mac.sh "${{ matrix.arch }}"
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $app = Start-Process -FilePath "$PWD/dist/nb-gpt/nb-gpt.exe" -ArgumentList '--smoke' -WindowStyle Hidden -Wait -PassThru
+          if ($app.ExitCode -ne 0) { throw 'Packaged app failed' }
+          Copy-Item desktop/licenses dist/nb-gpt/licenses -Recurse
+          Copy-Item LICENSE,desktop/README.md,docs/live.md dist/nb-gpt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: nb-gpt-${{ matrix.arch }}
+          if-no-files-found: error
+          path: ${{ runner.os == 'macOS' && 'dist/*.dmg' || 'dist/nb-gpt' }}
