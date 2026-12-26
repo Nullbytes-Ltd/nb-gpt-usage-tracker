@@ -1,5 +1,7 @@
 # nb-gpt-usage-tracker · v0.1.0
 
+The optional [desktop companion](desktop/README.md) shows usage in the Windows 11 system tray or macOS menu bar.
+
 A self-hosted dashboard for operators running AI agents. Follow a project from a daily trend to a conversation, execution and individual usage record. Compare imported API charges with a separately labeled estimate. MIT licensed.
 
 ## Run with Docker Compose
