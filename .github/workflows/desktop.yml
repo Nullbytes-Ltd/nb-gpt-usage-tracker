@@ -56,6 +56,10 @@ jobs:
           if ($app.ExitCode -ne 0) { throw 'Packaged app failed' }
           Copy-Item desktop/licenses dist/token-cat/licenses -Recurse
           Copy-Item LICENSE,desktop/README.md,docs/live.md dist/token-cat
+      - run: python desktop/check_update.py
+        timeout-minutes: 5
+        env:
+          QT_QPA_PLATFORM: offscreen
       - uses: actions/upload-artifact@v7
         with:
           name: token-cat-${{ matrix.arch }}
