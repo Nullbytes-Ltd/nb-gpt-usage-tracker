@@ -1,4 +1,4 @@
-import { useState, useEffect, type ReactNode } from "react";
+import { useState, useEffect, useRef, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import {
   Activity,
@@ -34,6 +34,7 @@ type Budget = {
   status: string;
 };
 type Data = {
+  collectors?: Record<string, string>;
   now: string;
   demo: boolean;
   events: Row[];
@@ -52,6 +53,8 @@ type Data = {
     used_percent: number;
   }[];
   prices: {
+    threshold?: number;
+    long?: { input: number; cached: number; output: number };
     version: string;
     models: string[];
     input: number;
@@ -246,6 +249,8 @@ function Mix({ rows }: { rows: Row[] }) {
   );
 }
 function App() {
+  const seq = useRef(0);
+  const pending = useRef(false);
   const [data, set] = useState<Data | undefined>(sample),
     [page, go] = useState(0),
     [period, periodSet] = useState("Daily"),
@@ -256,6 +261,8 @@ function App() {
     [token, login] = useState(""),
     [agent, choose] = useState("");
   async function load(demo = false, body?: object) {
+    const request = ++seq.current;
+    pending.current = true;
     try {
       const headers = {
         Authorization: "Bearer " + token,
@@ -280,15 +287,27 @@ function App() {
             ? "Enter your tracker token."
             : "Tracker unavailable",
         );
-      set(await res.json());
+      const result = await res.json();
+      if (request !== seq.current) return;
+      set(result);
       fail("");
     } catch (e) {
+      if (request !== seq.current) return;
       fail(String(e));
+    } finally {
+      if (request === seq.current) pending.current = false;
     }
   }
   useEffect(() => {
     if (!sample) load();
   }, []);
+  useEffect(() => {
+    if (!data || sample || data.demo) return;
+    const next = window.setInterval(() => {
+      if (!pending.current && !document.hidden) load(false);
+    }, 5000);
+    return () => window.clearInterval(next);
+  }, [data?.demo, token]);
   if (!data)
     return (
       <main>
@@ -458,7 +477,7 @@ function App() {
           );
         })}
         <footer>
-          <small>nb-gpt-usage-tracker</small>v0.1.0
+          <small>nb-gpt-usage-tracker</small>v0.2.0
         </footer>
       </aside>
       <main>
@@ -483,6 +502,7 @@ function App() {
                 >
                   {demo ? "Exit demo" : "View demo"}
                 </button>
+                {!demo && <small>5s refresh · {now.slice(11, 19)} UTC</small>}
                 <button aria-label="Refresh" onClick={() => load(demo)}>
                   <RefreshCw size={16} />
                 </button>
@@ -691,6 +711,15 @@ function App() {
                   {[p.input, p.cached, p.output]
                     .map((n) => n / 1000)
                     .join(" / ")}
+                  {p.long && (
+                    <>
+                      {" "}
+                      · Above {p.threshold?.toLocaleString()} input tokens　
+                      {[p.long.input, p.long.cached, p.long.output]
+                        .map((n) => n / 1000)
+                        .join(" / ")}
+                    </>
+                  )}
                 </p>
               ))}
             </section>
@@ -792,6 +821,11 @@ function App() {
           <>
             <section>
               <h2>Data sources & integrations</h2>
+              {Object.entries(data.collectors ?? {}).map(([name, value]) => (
+                <p key={name}>
+                  <b>{name}</b> · {value}
+                </p>
+              ))}
               <p>All projects and dates. Counts reflect received events.</p>
               {summary(
                 "Source",
@@ -824,8 +858,8 @@ function App() {
               <p>
                 POST /api/openai for response usage or /api/events for
                 normalized records. PUT /api/limits for observed windows and
-                /api/charges for billing totals. Native ChatGPT and Codex
-                require explicit input.
+                /api/charges for billing totals. Codex local logs and OpenAI
+                billing sync are opt-in. Native ChatGPT requires explicit input.
               </p>
               {!sample && <a href="/docs">Explore API schemas ↗</a>}
             </section>
