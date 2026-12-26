@@ -1,12 +1,24 @@
-# nb-gpt-usage-tracker · v0.2.1
+# Token Cat
 
-See [live collector setup and billing limits](docs/live.md) to enable local Codex telemetry and optional OpenAI Costs sync.
+Track AI agent usage from your Windows tray or Mac menu bar. Token Cat shows measured tokens, budget alerts and API cost estimates in a floating desktop widget. Open the dashboard to explore projects, chats, models and individual runs.
 
-**[Download Token Cat for Windows 11 or macOS](https://github.com/Nullbytes-Ltd/nb-gpt-usage-tracker/releases/latest)**. The desktop app includes the tracker, database and dashboard. No separate server, Python installation or Docker setup is required. Choose **Read local Codex session logs** to enable collection and **Connect** to save. Open the dashboard from the cat icon in the tray or menu bar. See [desktop setup and upgrades](desktop/README.md).
+**[Download Token Cat](https://github.com/Nullbytes-Ltd/token-cat/releases/latest)** · [Installation and upgrades](desktop/README.md) · [Telemetry and billing](docs/live.md)
 
-A self-hosted dashboard for operators running AI agents. Follow a project from a daily trend to a conversation, execution and individual usage record. Compare imported API charges with a separately labeled estimate. MIT licensed.
+## Desktop quick start
 
-## Run with Docker Compose
+1. **Windows 11 x64** — Extract the full ZIP into a permanent folder and open `Token Cat.exe`. **macOS 14+** — Choose the Apple silicon or Intel DMG and drag `Token Cat.app` to Applications.
+2. Keep the built-in tracker selected. Choose **Read local Codex session logs** to enable collection, then click **Connect**. Everything runs locally without a separate server or Docker.
+3. Use the cat menu to **Open dashboard** or enable **Start at login**. You can turn it off from the same menu.
+
+Token Cat was previously named nb-gpt-usage-tracker. Existing desktop data stays in its original folder. Quit the old version before upgrading. Windows releases are unsigned and the Mac apps are ad-hoc signed without notarization.
+
+Codex logs can be incomplete. Native ChatGPT conversations are unavailable. Token Cat keeps estimated API equivalents separate from imported API charges and subscription fees.
+
+## Optional self-hosting
+
+For a shared ledger or an always-on API, run the MIT-licensed tracker separately and connect Token Cat to it.
+
+### Run with Docker Compose
 
 1. From this directory generate a long random token, for example with `python -c "import secrets; print(secrets.token_hex(32))"`.
 2. Create a local .env file containing `TRACKER_TOKEN=your_generated_value`.
