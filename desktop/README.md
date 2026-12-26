@@ -1,22 +1,31 @@
-# nb-gpt desktop companion · 0.2.1
+# Token Cat desktop · 0.2.2
 
 Token Cat includes the tracker, SQLite storage and web dashboard. Launch the app directly. You need no separate server, Docker, Python or API key for local Codex usage.
 
 ## Windows 11 x64
 
-Extract the entire Windows ZIP, keeping the _internal directory beside nb-gpt.exe. Run nb-gpt.exe. Find the cat icon in the system tray near the clock, including the hidden icons menu. Left-click to toggle Token Cat and right-click for the summary. To keep it visible, drag it out of the overflow area. This preview is unsigned.
+Extract the entire Windows ZIP, keeping the _internal directory beside Token Cat.exe. Run Token Cat.exe. Find the cat icon in the system tray near the clock, including the hidden icons menu. Left-click to toggle Token Cat and right-click for the summary. To keep it visible, drag it out of the overflow area. This preview is unsigned.
 
 ## macOS · Apple silicon and Intel
 
-Choose Apple menu → About This Mac. Download the arm64 DMG for an Apple chip or the x86_64 DMG for an Intel processor. Requires macOS 14 or newer on compatible hardware. Open the image, drag nb-gpt.app to Applications, eject the disk and launch from Applications. The app is ad-hoc signed without Apple Developer ID or notarization. macOS may block it. For a local build with Python 3.13 and Node 24, run `bash build-mac.command` in the desktop directory.
+Choose Apple menu → About This Mac. Download the arm64 DMG for an Apple chip or the x86_64 DMG for an Intel processor. Requires macOS 14 or newer on compatible hardware. Open the image, drag Token Cat.app to Applications, eject the disk and launch from Applications. The app is ad-hoc signed without Apple Developer ID or notarization. macOS may block it. For a local build with Python 3.13, Node 24 and Xcode Command Line Tools, run `bash build-mac.command` in the desktop directory.
 
 Use the cat in the menu bar to show, hide or pin Token Cat, refresh data, change the connection, open the dashboard or quit. There is no Dock icon. The unpinned widget can sit behind other windows. Pin it to keep it above ordinary windows. Widget graphics and icons render at the display’s pixel density.
+
+## Start at login
+
+Open the cat menu and select **Start at login**. Select it again to turn it off. This setting applies to your user account. It is off by default. Launch from a permanent folder first.
+
+- Windows creates a Token Cat shortcut in your Startup folder. If Windows has disabled it, check Settings → Apps → Startup. Turn this option off before moving the app and back on in the new location.
+- macOS uses the native login item for Token Cat.app. If prompted, approve it in System Settings → General → Login Items & Extensions.
+
+The old app was called nb-gpt. Quit it before opening Token Cat. The ledger paths below and the Mac bundle identifier remain unchanged for upgrades. Avoid starting both versions.
 
 ## Connect
 
 Keep **Use built-in tracker** checked. Choose **Read local Codex session logs** to read recent logs under ~/.codex/sessions, then click **Connect**. Change this anytime in **Connection**. Turning collection off keeps your previous records. Codex logs are an unofficial source and can be missing. ChatGPT chats are unavailable. API-equivalent estimates are separate from billed costs. See Telemetry.txt or live.md for details on optional organization billing.
 
-Use **Open dashboard** from the cat menu. Token Cat binds only to 127.0.0.1 on a random port and signs your browser in with a single-use link valid for 45 seconds. Reopen from the menu after a browser reload or app restart. **Quit nb-gpt** stops collection and the local service. Demo mode shows labeled synthetic data and suppresses notifications.
+Use **Open dashboard** from the cat menu. Token Cat binds only to 127.0.0.1 on a random port and signs your browser in with a single-use link valid for 45 seconds. Reopen from the menu after a browser reload or app restart. **Quit Token Cat** stops collection and the local service. Demo mode shows labeled synthetic data and suppresses notifications.
 
 ## Data and upgrades
 
@@ -30,9 +39,9 @@ Drag the widget to position it. Click the diamond to pin or unpin it and the cro
 
 ## Reading the menu
 
-The companion refreshes the full dashboard snapshot every five seconds and on demand. Purple indicates a connection, amber indicates budget alerts and gray indicates offline or connecting. Offline mode clears old figures. Day boundaries use UTC. A dash means unavailable. API equivalents use known estimates only. Reported charges are separate, often arriving after the day ends. Only complete input and output records contribute to token totals.
+Token Cat refreshes the full dashboard snapshot every five seconds and on demand. Purple indicates a connection, amber indicates budget alerts and gray indicates offline or connecting. Offline mode clears old figures. Day boundaries use UTC. A dash means unavailable. API equivalents use known estimates only. Reported charges are separate, often arriving after the day ends. Only complete input and output records contribute to token totals.
 
-Budget alerts cover all configured agents and their own calendar periods. The menu shows up to three alerts and three current subscription snapshots. New alerts request a system notification where supported. OS notification preferences apply. Use the dashboard for the complete list. Choose Quit nb-gpt to stop polling.
+Budget alerts cover all configured agents and their own calendar periods. The menu shows up to three alerts and three current subscription snapshots. New alerts request a system notification where supported. OS notification preferences apply. Use the dashboard for the complete list. Choose Quit Token Cat to stop polling.
 
 ## Build from the repository
 

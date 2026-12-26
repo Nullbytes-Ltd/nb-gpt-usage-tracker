@@ -10,6 +10,6 @@ python3.13 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
 .venv/bin/python -m unittest discover
 .venv/bin/python -m PyInstaller --noconfirm companion.spec
-echo "Built $PWD/dist/nb-gpt.app"
+echo "Built $PWD/dist/Token Cat.app"
 bash package-mac.sh "$(uname -m)"
-open -R "$PWD/dist/nb-gpt-v0.2.1-macos-$(uname -m).dmg"
+open -R "$PWD/dist/token-cat-v0.2.2-macos-$(uname -m).dmg"

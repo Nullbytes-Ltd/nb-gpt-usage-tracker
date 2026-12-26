@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkRequest
 from summary import origin, summary
 from embedded import Local, data_dir
+from login_item import login_item
 
 
 from widget import Meter, icon
@@ -58,14 +59,18 @@ class Tracker:
             "Keep above other windows", self.widget.toggle_pin
         )
         self.pin_action.setCheckable(True)
+        self.login_action = self.menu.addAction("Start at login")
+        self.login_action.setCheckable(True)
+        self.login_action.setVisible(bool(getattr(sys, "frozen", False)))
+        self.login_action.triggered.connect(self.change_login)
         self.menu.aboutToShow.connect(self.sync_menu)
         self.menu.addAction("Open dashboard", self.dashboard)
         self.menu.addAction("Refresh now", self.refresh)
         self.menu.addAction("Connection…", self.configure)
-        quit_action = self.menu.addAction("Quit nb-gpt", QApplication.quit)
+        quit_action = self.menu.addAction("Quit Token Cat", QApplication.quit)
         quit_action.setMenuRole(QAction.NoRole)
         self.dialog = QDialog(self.widget if sys.platform == "darwin" else None)
-        self.dialog.setWindowTitle("nb-gpt · Connection")
+        self.dialog.setWindowTitle("Token Cat · Connection")
         self.dialog.setMinimumWidth(390)
         layout = QVBoxLayout(self.dialog)
         layout.setContentsMargins(25, 24, 25, 24)
@@ -148,7 +153,19 @@ class Tracker:
         url = self.local.launch_url(self.demo) if self.local else self.base
         QDesktopServices.openUrl(QUrl(url))
 
+    def change_login(self, enabled):
+        try:
+            self.login_action.setChecked(login_item(enabled))
+        except OSError as exc:
+            self.login_action.setChecked(not enabled)
+            QMessageBox.warning(None, "Token Cat", str(exc))
+
     def sync_menu(self):
+        if getattr(sys, "frozen", False):
+            try:
+                self.login_action.setChecked(login_item())
+            except OSError:
+                self.login_action.setChecked(False)
         self.visibility.setText(
             "Hide Token Cat" if self.widget.isVisible() else "Show Token Cat"
         )
@@ -223,9 +240,9 @@ class Tracker:
 
     def offline(self, text):
         self.widget.render_data(None, text)
-        self.status.setText("nb-gpt · " + text)
+        self.status.setText("Token Cat · " + text)
         self.message.setText(text)
-        self.tray.setToolTip("nb-gpt · " + text)
+        self.tray.setToolTip("Token Cat · " + text)
         self.tray.setIcon(icon("#677389"))
         self.last_color = None
         for item in self.metrics + self.notices:
@@ -295,7 +312,7 @@ class Tracker:
             self.last_color = color
         self.tray.setToolTip(
             prefix
-            + "nb-gpt · "
+            + "Token Cat · "
             + data["values"][0][1]
             + " measured tokens · "
             + str(len(alerts))
@@ -319,7 +336,7 @@ class Tracker:
         current = set(alerts)
         if current - self.previous and not self.demo and self.tray.supportsMessages():
             self.tray.showMessage(
-                "nb-gpt · Budget alert",
+                "Token Cat · Budget alert",
                 f"{len(current)} active alerts. Open the dashboard for details.",
             )
         self.previous = current
@@ -327,7 +344,7 @@ class Tracker:
 
 if __name__ == "__main__":
     app = QApplication(sys.argv)
-    app.setApplicationName("nb-gpt")
+    app.setApplicationName("Token Cat")
     app.setQuitOnLastWindowClosed(False)
     app.setWindowIcon(icon("#6954ed"))
     if "--smoke" in sys.argv:
@@ -335,6 +352,8 @@ if __name__ == "__main__":
         import httpx, time
 
         with TemporaryDirectory() as folder:
+            if getattr(sys, "frozen", False) and sys.platform == "darwin":
+                assert isinstance(login_item(), bool)
             for name in ("TRACKER_URL", "NB_OPENAI_ADMIN_KEY", "NB_CODEX_SESSIONS"):
                 os.environ.pop(name, None)
             os.environ["NB_DATA_DIR"] = folder
@@ -371,19 +390,19 @@ if __name__ == "__main__":
                 tracker.stop()
         sys.exit(0)
     if not QSystemTrayIcon.isSystemTrayAvailable():
-        QMessageBox.warning(None, "nb-gpt", "System tray unavailable.")
+        QMessageBox.warning(None, "Token Cat", "System tray unavailable.")
         sys.exit(1)
     try:
         tracker = Tracker()
     except ValueError:
         QMessageBox.warning(
-            None, "nb-gpt", "Invalid TRACKER_URL. Use HTTPS or localhost."
+            None, "Token Cat", "Invalid TRACKER_URL. Use HTTPS or localhost."
         )
         sys.exit(1)
     except Exception:
         QMessageBox.warning(
             None,
-            "nb-gpt",
+            "Token Cat",
             "Cannot open the local ledger. Close any other Token Cat instance and check your data folder permissions.",
         )
         sys.exit(1)

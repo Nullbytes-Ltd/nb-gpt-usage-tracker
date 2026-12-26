@@ -182,7 +182,7 @@ class Meter(QWidget):
         if sys.platform == "darwin":
             self.setAttribute(Qt.WA_MacAlwaysShowToolWindow, True)
             self.setAttribute(Qt.WA_ShowWithoutActivating, True)
-        self.setWindowTitle("nb-gpt · Token Cat")
+        self.setWindowTitle("Token Cat")
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setMouseTracking(True)
         self.setFixedSize(364, 418)

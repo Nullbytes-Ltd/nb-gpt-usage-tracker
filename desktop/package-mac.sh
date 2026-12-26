@@ -4,28 +4,28 @@ set -euo pipefail
 arch="${1:?expected arm64 or x86_64}"
 [[ "$arch" = "$(uname -m)" ]]
 here="$(cd "$(dirname "$0")" && pwd)"
-app="$PWD/dist/nb-gpt.app"
-out="$PWD/dist/nb-gpt-v0.2.1-macos-$arch.dmg"
+app="$PWD/dist/Token Cat.app"
+out="$PWD/dist/token-cat-v0.2.2-macos-$arch.dmg"
 stage="$(mktemp -d)"
 mount="$(mktemp -d)"
-ditto "$app" "$stage/nb-gpt.app"
+ditto "$app" "$stage/Token Cat.app"
 ln -s /Applications "$stage/Applications"
 cp "$here/README.md" "$stage/Read Me.txt"
 cp "$here/../LICENSE" "$stage/LICENSE.txt"
 cp "$here/../docs/live.md" "$stage/Telemetry.txt"
 ditto "$here/licenses" "$stage/licenses"
-codesign --force --deep --sign - --timestamp=none "$stage/nb-gpt.app"
-hdiutil create -ov -volname "Token Cat 0.2.1" -srcfolder "$stage" -fs HFS+ -format UDZO "$out"
+codesign --force --deep --sign - --timestamp=none "$stage/Token Cat.app"
+hdiutil create -ov -volname "Token Cat 0.2.2" -srcfolder "$stage" -fs HFS+ -format UDZO "$out"
 hdiutil verify "$out"
 hdiutil attach -nobrowse -readonly -mountpoint "$mount" "$out"
 trap 'hdiutil detach "$mount"' EXIT
-bundle="$mount/nb-gpt.app"
-binary="$bundle/Contents/MacOS/nb-gpt"
+bundle="$mount/Token Cat.app"
+binary="$bundle/Contents/MacOS/Token Cat"
 test -x "$binary"
 test "$(readlink "$mount/Applications")" = /Applications
 test "$(lipo -archs "$binary")" = "$arch"
 codesign --verify --deep --strict --verbose=2 "$bundle"
-test "$(plutil -extract CFBundleShortVersionString raw "$bundle/Contents/Info.plist")" = "0.2.1"
+test "$(plutil -extract CFBundleShortVersionString raw "$bundle/Contents/Info.plist")" = "0.2.2"
 test "$(plutil -extract LSUIElement raw "$bundle/Contents/Info.plist")" = true
 test "$(plutil -extract NSHighResolutionCapable raw "$bundle/Contents/Info.plist")" = true
 QT_QPA_PLATFORM=offscreen "$binary" --smoke
