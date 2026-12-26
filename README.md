@@ -10,7 +10,9 @@ Track AI agent usage from your Windows tray or Mac menu bar. Token Cat shows mea
 2. Keep the built-in tracker selected. Choose **Read local Codex session logs** to enable collection, then click **Connect**. Everything runs locally without a separate server or Docker.
 3. Use the cat menu to **Open dashboard** or enable **Start at login**. You can turn it off from the same menu.
 
-Token Cat was previously named nb-gpt-usage-tracker. Existing desktop data stays in its original folder. Quit the old version before upgrading. Windows releases are unsigned and the Mac apps are ad-hoc signed without notarization.
+**Updates** — From v0.2.3, the app checks GitHub daily for stable releases. Use **Check for updates…** to check manually or **Automatically check for updates** to turn scheduled checks off. Choose **Update and restart** to install. Token Cat backs up your local database before replacing the app. [Update and backup details](desktop/README.md#updates).
+
+Token Cat was previously named nb-gpt-usage-tracker. Existing desktop data stays in its original folder. Quit older versions and install v0.2.3 manually once to get the updater. Windows releases are unsigned and the Mac apps are ad-hoc signed without notarization.
 
 Codex logs can be incomplete. Native ChatGPT conversations are unavailable. Token Cat keeps estimated API equivalents separate from imported API charges and subscription fees.
 
