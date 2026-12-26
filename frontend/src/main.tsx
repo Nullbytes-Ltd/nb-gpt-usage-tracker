@@ -260,12 +260,12 @@ function App() {
     [error, fail] = useState(""),
     [token, login] = useState(""),
     [agent, choose] = useState("");
-  async function load(demo = false, body?: object) {
+  async function load(demo = false, body?: object, bearer = token) {
     const request = ++seq.current;
     pending.current = true;
     try {
       const headers = {
-        Authorization: "Bearer " + token,
+        Authorization: "Bearer " + bearer,
         "Content-Type": "application/json",
       };
       const query = "?demo_mode=" + demo;
@@ -299,7 +299,25 @@ function App() {
     }
   }
   useEffect(() => {
-    if (!sample) load();
+    if (sample) return;
+    const ticket = location.hash.match(/^#desktop=([\w-]{43})$/);
+    if (location.hostname !== "127.0.0.1" || !ticket) {
+      load();
+      return;
+    }
+    history.replaceState(null, "", "/");
+    fetch("/api/desktop/session", {
+      method: "POST",
+      headers: { "X-Desktop-Ticket": ticket[1] },
+      redirect: "error",
+    })
+      .then(async (res) => {
+        if (!res.ok) throw Error();
+        const { key, demo } = await res.json();
+        login(key);
+        await load(demo, undefined, key);
+      })
+      .catch(() => fail("Open the dashboard again from Token Cat to sign in."));
   }, []);
   useEffect(() => {
     if (!data || sample || data.demo) return;
