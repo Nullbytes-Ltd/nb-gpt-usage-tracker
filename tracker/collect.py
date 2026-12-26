@@ -18,8 +18,26 @@ def alias(value):
     return hashlib.sha256(value.encode()).hexdigest()[:16]
 
 
+def client_name(meta):
+    origin = str(meta.get("originator", "")).lower()
+    source = meta.get("source")
+    if (
+        origin in ("codex desktop", "codex_desktop", "codex_app", "codex-app")
+        or source == "desktop"
+    ):
+        return "Desktop"
+    if origin in ("codex_vscode", "codex vscode", "codex-vscode", "vscode"):
+        return "VS Code"
+    if source == "vscode":
+        return "IDE (unspecified)"
+    if source in ("cli", "exec") or origin == "codex_cli_rs":
+        return "CLI"
+    return "Unspecified"
+
+
 @dataclass
 class Cursor:
+    client: str = "Unspecified"
     pos: int = 0
     session: str = ""
     project: str = "Codex"
@@ -31,6 +49,7 @@ class Cursor:
     def parse(self, r):
         p = r["payload"]
         if r["type"] == "session_meta":
+            self.client = client_name(p)
             self.session = alias(p["id"])
             if p.get("cwd"):
                 self.project = "Project " + alias(p["cwd"])[:8]
@@ -99,7 +118,7 @@ class LocalLogs:
         self.root = Path(root)
         self.files = {}
 
-    def scan(self, ingest, limit, stop=None):
+    def scan(self, ingest, limit, stop=None, origin=None):
         if not self.root.is_dir():
             raise FileNotFoundError
         snapshots = {}
@@ -151,6 +170,8 @@ class LocalLogs:
                             else:
                                 try:
                                     ingest(item)
+                                    if origin:
+                                        origin(item, c.client)
                                 except Exception:
                                     self.files.pop(file, None)
                                     raise
@@ -205,7 +226,7 @@ def bills(client, end):
     return [cost for day in days.values() for cost in convert(day)]
 
 
-def start(ingest, limit, charge, status, *, sessions=None):
+def start(ingest, limit, charge, status, *, sessions=None, extra=(), origin=None):
     stop = threading.Event()
     threads = []
 
@@ -225,9 +246,41 @@ def start(ingest, limit, charge, status, *, sessions=None):
         t.start()
 
     root = os.getenv("NB_CODEX_SESSIONS") if sessions is None else sessions
+    guard = threading.Lock()
+
+    def serialized(fn):
+        def write(*args):
+            with guard:
+                if not stop.is_set():
+                    fn(*args)
+
+        return write
+
+    def monitor(name, path, wsl=False):
+        logs = LocalLogs(path)
+
+        def remember(item, client):
+            if origin:
+                origin(item, client + (" · WSL" if wsl else ""))
+
+        repeat(
+            name,
+            5,
+            lambda: logs.scan(
+                serialized(ingest), serialized(limit), stop, serialized(remember)
+            ),
+        )
+
     if root:
-        logs = LocalLogs(root)
-        repeat("Codex", 5, lambda: logs.scan(ingest, limit, stop))
+        monitor("Codex", root)
+    for i, folder in enumerate(extra, 1):
+        wsl = (
+            str(folder)
+            .replace(chr(92), "/")
+            .lower()
+            .startswith(("//wsl.localhost/", "//wsl$/"))
+        )
+        monitor(("WSL" if wsl else "Codex folder") + f" {i}", folder, wsl)
     key = os.getenv("NB_OPENAI_ADMIN_KEY")
     if key:
 

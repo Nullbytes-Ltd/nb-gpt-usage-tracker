@@ -56,13 +56,21 @@ def assess(b, rows, now):
     return dict(**b, used=used, status=status, excluded=len(selected) - len(known))
 
 
-def create(url=None, token=None, *, desktop_router=None, sessions=None):
+def create(
+    url=None, token=None, *, desktop_router=None, sessions=None, extra=(), account=None
+):
     status = {"Codex": "Off", "OpenAI billing": "Off"}
 
     @asynccontextmanager
     async def lifespan(app):
         shutdown = collect.start(
-            ingest, record_limit, record_charge, status, sessions=sessions
+            ingest,
+            record_limit,
+            record_charge,
+            status,
+            sessions=sessions,
+            extra=extra,
+            origin=record_origin,
         )
         try:
             yield
@@ -70,14 +78,18 @@ def create(url=None, token=None, *, desktop_router=None, sessions=None):
             shutdown()
             db.dispose()
 
-    app = FastAPI(title="Token Cat", version="0.2.3", lifespan=lifespan)
+    app = FastAPI(title="Token Cat", version="0.3.0", lifespan=lifespan)
     if desktop_router is not None:
         app.include_router(desktop_router)
     db = create_engine(url or os.getenv("DATABASE_URL", "sqlite:///usage.db"))
     schema.create_all(db)
     key = token if token is not None else os.getenv("TRACKER_TOKEN", "")
     if not key and (
-        sessions or os.getenv("NB_CODEX_SESSIONS") or os.getenv("NB_OPENAI_ADMIN_KEY")
+        sessions
+        or extra
+        or account is not None
+        or os.getenv("NB_CODEX_SESSIONS")
+        or os.getenv("NB_OPENAI_ADMIN_KEY")
     ):
         raise ValueError(
             "Set TRACKER_TOKEN before enabling local telemetry or billing sync"
@@ -102,6 +114,8 @@ def create(url=None, token=None, *, desktop_router=None, sessions=None):
                 old = conn.scalar(select(records.c.payload).where(where))
                 if old is not None:
                     if old == payload:
+                        return old
+                    if automated and kind == "origin":
                         return old
                     if (
                         automated
@@ -133,6 +147,9 @@ def create(url=None, token=None, *, desktop_router=None, sessions=None):
         except IntegrityError:
             raise HTTPException(409, "Concurrent write, retry")
         return payload
+
+    def record_origin(item, client):
+        put("origin", item.id, {"id": item.id, "client": client}, automated=True)
 
     def record_limit(data):
         put(
@@ -188,7 +205,9 @@ def create(url=None, token=None, *, desktop_router=None, sessions=None):
         buckets = {
             k: []
             for k in (
-                ["sample"] if demo_mode else ["event", "charge", "budget", "limit"]
+                ["sample"]
+                if demo_mode
+                else ["event", "charge", "budget", "limit", "origin"]
             )
         }
         with db.connect() as conn:
@@ -209,8 +228,18 @@ def create(url=None, token=None, *, desktop_router=None, sessions=None):
             events, charges, limits, budgets = map(
                 buckets.get, ["event", "charge", "limit", "budget"]
             )
+            origins = {row["id"]: row["client"] for row in buckets["origin"]}
+            for event in events:
+                if event["source"] == "Codex local" and event["id"] in origins:
+                    event["client"] = origins[event["id"]]
+        profile = None if demo_mode or account is None else account()
+        if profile and profile.get("windows"):
+            limits = profile["windows"] + [
+                row for row in limits if row["source"] != "Codex"
+            ]
         return dict(
             now=now,
+            account=profile,
             collectors={} if demo_mode else dict(status),
             events=sorted(events, key=lambda e: e["at"], reverse=True),
             charges=charges,
