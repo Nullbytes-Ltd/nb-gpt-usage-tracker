@@ -34,6 +34,14 @@ type Budget = {
   status: string;
 };
 type Data = {
+  account?: {
+    state: string;
+    method?: string;
+    plan?: string;
+    observed?: string;
+    lifetime?: number | null;
+    daily?: { day: string; tokens: number }[];
+  } | null;
   collectors?: Record<string, string>;
   now: string;
   demo: boolean;
@@ -348,7 +356,9 @@ function App() {
         )}
       </main>
     );
-  const { events, budgets, charges, limits, now, demo } = data;
+  const { events, budgets, charges, limits, now, demo, account } = data;
+  const activity = account?.daily ?? [];
+  const peak = Math.max(1, ...activity.map((d) => d.tokens));
   const days = Array.from(
     { length: period === "Daily" ? 14 : period === "Weekly" ? 8 : 6 },
     (_, j) => bucket(now, period, j),
@@ -418,7 +428,7 @@ function App() {
     />
   );
   const matches = rows.filter((r) =>
-    [r.chat, r.execution, r.agent, r.project, r.model, r.source]
+    [r.chat, r.execution, r.agent, r.project, r.model, r.source, r.client]
       .join(" ")
       .toLowerCase()
       .includes(q.toLowerCase()),
@@ -431,6 +441,7 @@ function App() {
         "Execution",
         "Project",
         "Source",
+        "Client",
         "Chat",
         "Model",
         "Effort",
@@ -450,6 +461,7 @@ function App() {
         r.execution,
         r.project,
         r.source,
+        r.client ?? "—",
         r.chat,
         r.model,
         r.effort,
@@ -495,7 +507,7 @@ function App() {
           );
         })}
         <footer>
-          <small>Token Cat</small>v0.2.3
+          <small>Token Cat</small>v0.3.0
         </footer>
       </aside>
       <main>
@@ -837,6 +849,73 @@ function App() {
         )}
         {page === 6 && (
           <>
+            {!demo && (
+              <section className="account">
+                <div className="line">
+                  <Cat size={22} />
+                  <h2>Codex account</h2>
+                  <span>{account?.state ?? "Off"}</span>
+                </div>
+                {account?.state === "Connected" ? (
+                  <>
+                    <div className="accountFacts">
+                      <div>
+                        <small>Sign-in</small>
+                        <strong>{account.method}</strong>
+                      </div>
+                      <div>
+                        <small>Plan</small>
+                        <strong>{account.plan ?? "Unavailable"}</strong>
+                      </div>
+                      <div>
+                        <small>Lifetime tokens · reported</small>
+                        <strong>{fmt(account.lifetime ?? null)}</strong>
+                      </div>
+                    </div>
+                    {activity.length > 0 && (
+                      <>
+                        <p>
+                          Daily account activity · {activity[0].day} to{" "}
+                          {activity[activity.length - 1].day}
+                        </p>
+                        <div className="accountBars">
+                          {activity.map((d) => (
+                            <div
+                              key={d.day}
+                              title={d.day + " · " + fmt(d.tokens) + " tokens"}
+                              style={{
+                                height:
+                                  Math.max(2, (100 * d.tokens) / peak) + "%",
+                              }}
+                            />
+                          ))}
+                        </div>
+                        <details>
+                          <summary>View daily token counts</summary>
+                          <Table
+                            heads={["Reported date", "Tokens"]}
+                            rows={activity.map((d) => [d.day, fmt(d.tokens)])}
+                          />
+                        </details>
+                      </>
+                    )}
+                    <p>
+                      Account totals are separate from local events and budgets.
+                      Updated{" "}
+                      {account.observed &&
+                        new Date(account.observed).toLocaleString()}
+                      .
+                    </p>
+                  </>
+                ) : (
+                  <p>
+                    Sign in through Codex, then open the Token Cat menu → Codex
+                    account &amp; sources. Enable account usage or select your
+                    Codex executable there.
+                  </p>
+                )}
+              </section>
+            )}
             <section>
               <h2>Data sources & integrations</h2>
               {Object.entries(data.collectors ?? {}).map(([name, value]) => (
@@ -848,6 +927,23 @@ function App() {
               {summary(
                 "Source",
                 group(events, (r) => r.source),
+              )}
+              {events.some((r) => r.source === "Codex local") && (
+                <>
+                  <h3>Codex clients</h3>
+                  <p>
+                    Grouped by session metadata across monitored folders. A
+                    session copied between folders counts once. Earlier records
+                    may have no client label.
+                  </p>
+                  {summary(
+                    "Client",
+                    group(
+                      events.filter((r) => r.source === "Codex local"),
+                      (r) => r.client ?? "Unspecified",
+                    ),
+                  )}
+                </>
               )}
             </section>
             <section>

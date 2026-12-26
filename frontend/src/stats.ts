@@ -1,6 +1,7 @@
 export type Row = {
   id: string;
   source: string;
+  client?: string;
   at: string;
   project: string;
   chat: string | null;

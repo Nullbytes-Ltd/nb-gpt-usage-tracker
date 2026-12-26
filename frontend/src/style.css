@@ -1,6 +1,52 @@
 * {
   box-sizing: border-box;
 }
+.account .line h2 {
+  margin: 0;
+}
+.account .line span {
+  margin-left: auto;
+  background: #edeaff;
+  color: #5641bc;
+  border-radius: 20px;
+  padding: 6px 12px;
+  font-weight: 650;
+}
+.accountFacts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 16px;
+  margin: 22px 0;
+}
+.accountFacts small {
+  color: #505875;
+}
+.accountFacts strong {
+  display: block;
+  font-size: 21px;
+  margin-top: 6px;
+  overflow-wrap: anywhere;
+}
+.accountBars {
+  height: 95px;
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid #dfe1ee;
+}
+.accountBars div {
+  flex: 1;
+  background: linear-gradient(#806af8, #5741c2);
+  border-radius: 4px 4px 0 0;
+}
+.accountBars div:hover {
+  background: #0b8472;
+}
+.account details summary {
+  cursor: pointer;
+  color: #5641bc;
+}
 body {
   font:
     14px "Inter Variable",
