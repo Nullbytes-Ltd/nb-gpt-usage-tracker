@@ -3,13 +3,7 @@
 import json, os, sys
 from PySide6.QtCore import Qt, QTimer, QUrl
 from PySide6.QtGui import (
-    QIcon,
-    QColor,
-    QPainter,
-    QPen,
-    QPixmap,
     QDesktopServices,
-    QCursor,
     QAction,
 )
 from PySide6.QtWidgets import (
@@ -29,20 +23,7 @@ from PySide6.QtNetwork import QNetworkAccessManager, QNetworkRequest
 from summary import origin, summary
 
 
-def icon(color):
-    pix = QPixmap(64, 64)
-    pix.fill(Qt.transparent)
-    p = QPainter(pix)
-    p.setRenderHint(QPainter.Antialiasing)
-    p.setPen(Qt.NoPen)
-    p.setBrush(QColor(color))
-    p.drawRoundedRect(2, 2, 60, 60, 16, 16)
-    p.setPen(QPen(QColor("white"), 6, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
-    points = [(11, 33), (21, 33), (27, 16), (37, 48), (43, 30), (53, 30)]
-    for a, b in zip(points, points[1:]):
-        p.drawLine(*a, *b)
-    p.end()
-    return QIcon(pix)
+from widget import Meter, icon
 
 
 class Tracker:
@@ -61,16 +42,21 @@ class Tracker:
         self.menu.addSeparator()
         self.metrics = [self.label() for _ in range(6)]
         self.menu.addSeparator()
-        self.notices = [self.label() for _ in range(7)]
+        self.notices = [self.label() for _ in range(9)]
         self.menu.addSeparator()
-        self.menu.addAction(
-            "Open dashboard", lambda: QDesktopServices.openUrl(QUrl(self.base))
+        self.widget = Meter(self.dashboard, self.refresh, self.configure)
+        self.visibility = self.menu.addAction("Show Token Cat", self.toggle_widget)
+        self.pin_action = self.menu.addAction(
+            "Keep above other windows", self.widget.toggle_pin
         )
+        self.pin_action.setCheckable(True)
+        self.menu.aboutToShow.connect(self.sync_menu)
+        self.menu.addAction("Open dashboard", self.dashboard)
         self.menu.addAction("Refresh now", self.refresh)
         self.menu.addAction("Connection…", self.configure)
         quit_action = self.menu.addAction("Quit nb-gpt", QApplication.quit)
         quit_action.setMenuRole(QAction.NoRole)
-        self.dialog = QDialog()
+        self.dialog = QDialog(self.widget if sys.platform == "darwin" else None)
         self.dialog.setWindowTitle("nb-gpt · Connection")
         self.dialog.setMinimumWidth(390)
         layout = QVBoxLayout(self.dialog)
@@ -113,10 +99,28 @@ class Tracker:
         self.tray.show()
         self.timer = QTimer()
         self.timer.timeout.connect(self.refresh)
-        self.timer.start(60000)
+        self.timer.start(5000)
+        if "--smoke" not in sys.argv:
+            self.widget.show()
         self.first = True
         self.submitted = False
         self.refresh()
+
+    def dashboard(self):
+        QDesktopServices.openUrl(QUrl(self.base))
+
+    def sync_menu(self):
+        self.visibility.setText(
+            "Hide Token Cat" if self.widget.isVisible() else "Show Token Cat"
+        )
+        self.pin_action.setChecked(self.widget.pinned)
+
+    def toggle_widget(self):
+        if self.widget.isVisible():
+            self.widget.hide()
+        else:
+            self.widget.show()
+            self.widget.raise_()
 
     def label(self):
         item = self.menu.addAction("…")
@@ -125,9 +129,11 @@ class Tracker:
 
     def activate(self, reason):
         if sys.platform == "win32" and reason == QSystemTrayIcon.Trigger:
-            self.menu.popup(QCursor.pos())
+            self.toggle_widget()
 
     def configure(self):
+        if sys.platform == "darwin" and not self.widget.isVisible():
+            self.widget.show()
         self.url.setText(self.base)
         self.token.setText(self.key)
         self.demoBox.setChecked(self.demo)
@@ -154,10 +160,12 @@ class Tracker:
         self.refresh()
 
     def offline(self, text):
+        self.widget.render_data(None, text)
         self.status.setText("nb-gpt · " + text)
         self.message.setText(text)
         self.tray.setToolTip("nb-gpt · " + text)
         self.tray.setIcon(icon("#677389"))
+        self.last_color = None
         for item in self.metrics + self.notices:
             item.setVisible(False)
 
@@ -209,12 +217,16 @@ class Tracker:
         self.submitted = False
 
     def display(self, data):
+        self.widget.render_data(data)
         alerts = data["alerts"]
         prefix = "DEMO · " if self.demo else ""
         title = prefix + "Today · " + data["stamp"]
         self.status.setText(title)
         self.message.setText("Connected · " + self.base)
-        self.tray.setIcon(icon("#d97706" if alerts else "#6954ed"))
+        color = "#d97706" if alerts else "#6954ed"
+        if self.last_color != color:
+            self.tray.setIcon(icon(color))
+            self.last_color = color
         self.tray.setToolTip(
             prefix
             + "nb-gpt · "
@@ -228,6 +240,11 @@ class Tracker:
             f"{agent} · {state}" for agent, state in alerts[:3]
         ]
         notices += data["windows"][:3] or ["No current limit snapshots"]
+        if not self.demo:
+            notices += [
+                "Codex · " + data["collector"],
+                "API billing · " + data["billing"],
+            ]
         for group, texts in [(self.metrics, lines), (self.notices, notices)]:
             for j, item in enumerate(group):
                 item.setVisible(j < len(texts))
@@ -250,6 +267,10 @@ if __name__ == "__main__":
     if "--smoke" in sys.argv:
         tracker = Tracker()
         tracker.timer.stop()
+        tracker.widget.show()
+        app.processEvents()
+        assert not tracker.widget.grab().isNull()
+        tracker.widget.hide()
         tracker.tray.hide()
         sys.exit(0)
     if not QSystemTrayIcon.isSystemTrayAvailable():

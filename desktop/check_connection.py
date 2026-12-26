@@ -1,6 +1,8 @@
 """Exercise Qt networking with a temporary authenticated tracker instance."""
 
 import os
+import sys
+from PySide6.QtCore import Qt
 import socket
 
 import threading
@@ -25,7 +27,10 @@ if __name__ == "__main__":
     sock.bind(("127.0.0.1", 0))
     os.environ["TRACKER_URL"] = f"http://127.0.0.1:{sock.getsockname()[1]}"
     os.environ["TRACKER_TOKEN"] = "wrong"
-    api = create("sqlite:///file:traytest?mode=memory&cache=shared&uri=true", "test")
+    api = create(
+        "sqlite:///file:traytest?mode=memory&cache=shared&uri=true&check_same_thread=false",
+        "test",
+    )
     server = uvicorn.Server(uvicorn.Config(api, log_level="error"))
     thread = threading.Thread(
         target=server.run, kwargs={"sockets": [sock]}, daemon=True
@@ -44,10 +49,34 @@ if __name__ == "__main__":
     widget.connect()
     wait()
     assert widget.metrics[0].text().endswith("—")
+    assert widget.widget.data["tokens"] is None
+    assert widget.timer.interval() == 5000
     widget.demoBox.setChecked(True)
     widget.connect()
     wait()
     assert widget.status.text().startswith("DEMO")
+    assert widget.widget.data["demo"] and widget.widget.data["tokens"] > 0
+    assert not widget.widget.grab().isNull()
+    if sys.platform == "darwin":
+        assert widget.widget.testAttribute(Qt.WA_MacAlwaysShowToolWindow)
+        assert not widget.widget.windowFlags() & Qt.Tool == Qt.Tool
+    assert widget.tray.contextMenu() is widget.menu
+    widget.sync_menu()
+    assert widget.visibility.text() == "Hide Token Cat"
+    widget.visibility.trigger()
+    assert not widget.widget.isVisible()
+    widget.sync_menu()
+    assert widget.visibility.text() == "Show Token Cat"
+    widget.visibility.trigger()
+    assert widget.widget.isVisible()
+    before = widget.widget.pinned
+    for wanted in (not before, before):
+        widget.pin_action.trigger()
+        widget.sync_menu()
+        assert widget.pin_action.isChecked() == wanted
+        assert bool(widget.widget.windowFlags() & Qt.WindowStaysOnTopHint) == wanted
+    if os.getenv("WIDGET_PREVIEW"):
+        assert widget.widget.grab().save(os.environ["WIDGET_PREVIEW"])
     assert not widget.metrics[0].text().endswith("—")
     assert "Codex" in str([item.text() for item in widget.notices])
     server.should_exit = True
@@ -55,6 +84,7 @@ if __name__ == "__main__":
     widget.refresh()
     wait()
     assert "Offline" in widget.status.text() and not widget.metrics[0].isVisible()
+    assert widget.widget.data is None
     widget.tray.hide()
     del api, server, thread
     import gc

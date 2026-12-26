@@ -65,6 +65,7 @@ def summary(data):
         if b["status"] in ("Exceeded", "Warning")
     )
     windows = []
+    allowance = None
     for limit in data["limits"]:
         if (
             datetime.fromisoformat(limit["observed"])
@@ -74,6 +75,18 @@ def summary(data):
             windows.append(
                 f"{limit['source']} · {limit['window']} · {limit['used_percent']:g}% used"
             )
+            if limit["source"] == "Codex" and (
+                not allowance or limit["window"] == "Weekly"
+            ):
+                allowance = limit
+    bars = [0] * 30
+    for r in data["events"]:
+        if r["quality"] != "measured" or None in (r["input"], r["output"]):
+            continue
+        at = datetime.fromisoformat(r["at"])
+        minute = int(now.timestamp() // 60 - at.timestamp() // 60)
+        if 0 <= minute < 30 and at <= now:
+            bars[29 - minute] += r["input"] + r["output"]
     values = [
         ("Measured tokens", count(tokens)),
         ("Estimated tokens", count(estimates)),
@@ -83,6 +96,17 @@ def summary(data):
     ]
     coverage = f"{len(measured)}/{len(rows)} measured · {len(equiv)} priced · {len(charges)} project charges"
     return dict(
+        bars=bars,
+        allowance=allowance,
+        tokens=tokens,
+        runs=runs,
+        priced=len(equiv),
+        records=len(rows),
+        collector=data.get("collectors", {}).get("Codex", "Off"),
+        billing=data.get("collectors", {}).get("OpenAI billing", "Off"),
+        cached=total(r.get("cached") for r in measured),
+        cost=total(equiv),
+        actual=total(charges),
         values=values,
         coverage=coverage,
         alerts=alerts,

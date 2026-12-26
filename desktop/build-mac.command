@@ -10,4 +10,5 @@ python3.13 -m venv .venv
 .venv/bin/python -m unittest discover
 .venv/bin/python -m PyInstaller --noconfirm companion.spec
 echo "Built $PWD/dist/nb-gpt.app"
-open -R "$PWD/dist/nb-gpt.app"
+bash package-mac.sh "$(uname -m)"
+open -R "$PWD/dist/nb-gpt-v0.2.0-macos-$(uname -m).dmg"

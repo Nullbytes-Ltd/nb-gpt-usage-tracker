@@ -19,6 +19,27 @@ class Projection(unittest.TestCase):
         )
         self.assertEqual(money(0), "$0.00")
 
+    def test_widget_bins(self):
+        row = dict(
+            project="p",
+            agent="a",
+            execution="run",
+            quality="measured",
+            input=9,
+            output=1,
+            cached=3,
+            estimate=50,
+        )
+        self.d["events"] = [
+            dict(row, at=f"2026-12-21T{clock}Z")
+            for clock in ["10:30:59", "10:31:01", "11:00:00", "11:00:01"]
+        ]
+        view = summary(self.d)
+        self.assertEqual(view["tokens"], 30)
+        self.assertEqual(view["bars"], [10] + [0] * 28 + [10])
+        self.assertEqual(view["cached"], 9)
+        self.assertEqual(view["cost"], 150)
+
     def test_separation(self):
         r = dict(
             project="a",
