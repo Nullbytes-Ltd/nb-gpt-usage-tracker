@@ -766,7 +766,7 @@ function App() {
           );
         })}
         <footer>
-          <small>Token Cat</small>v0.3.0
+          <small>Token Cat</small>v0.3.1
         </footer>
       </aside>
       <main>

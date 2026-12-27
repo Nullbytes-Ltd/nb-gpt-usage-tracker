@@ -1,4 +1,4 @@
-# Token Cat desktop · 0.3.0
+# Token Cat desktop · 0.3.1
 
 Token Cat includes the tracker, SQLite storage and web dashboard. Launch the app directly. You need no separate server, Docker, Python or API key for local Codex usage.
 
