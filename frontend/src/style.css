@@ -530,3 +530,91 @@ input[type="number"] {
   overflow-wrap: anywhere;
   font-size: clamp(21px, 2.1vw, 30px);
 }
+
+.tc-windows {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 14px;
+  margin: 18px 0;
+}
+.tc-windows > div {
+  background: #f6f5ff;
+  border: 1px solid #e5e3fc;
+  border-radius: 12px;
+  padding: 14px 18px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: #4f5085;
+}
+.tc-windows strong {
+  font-size: 23px;
+  margin: 6px 0;
+}
+.tc-windows progress {
+  display: block;
+  width: 100%;
+  height: 10px;
+  accent-color: #6854e8;
+  margin: 8px 0 10px;
+}
+.tc-options {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 20px 0 12px;
+}
+.tc-options select {
+  max-width: 100%;
+}
+.tc-plot {
+  padding: 8px 6px;
+  background: linear-gradient(180deg, #fff, #f8f7ff);
+  border-bottom: 1px solid #e2dfff;
+}
+.tc-plot svg {
+  width: 100%;
+  display: block;
+  height: 134px;
+  overflow: visible;
+}
+.tc-plot + .line {
+  color: #505875;
+  justify-content: space-between;
+  margin: 9px 0 18px;
+}
+.tc-insight details summary {
+  cursor: pointer;
+  color: #6144dd;
+  font-size: 13px;
+}
+.tc-insight .metrics strong {
+  font-size: clamp(18px, 1.7vw, 26px);
+}
+.tc-insight .link[aria-pressed="true"] {
+  color: #372a9a;
+  text-decoration: underline;
+}
+.tc-insight h3 {
+  margin-top: 24px;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+.tc-insight p {
+  margin-top: 10px;
+}
+.tc-insight .metrics .line {
+  min-height: 32px;
+}
+@media (max-width: 600px) {
+  .tc-insight .metrics {
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .tc-insight .metrics section {
+    padding: 10px;
+    margin-bottom: 8px;
+  }
+  .tc-insight .metrics svg {
+    display: none;
+  }
+}

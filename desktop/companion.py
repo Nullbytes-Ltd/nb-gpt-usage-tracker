@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
 )
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkRequest
-from summary import origin, summary
+from summary import origin, summary, merge_events
 from embedded import Local, data_dir
 from login_item import login_item
 from update_menu import UpdateMenu, acknowledge
@@ -49,6 +49,8 @@ class Tracker:
         QApplication.instance().aboutToQuit.connect(self.stop)
         self.demo = False
         self.reply = None
+        self.cursor = None
+        self.events = {}
         self.previous = set()
         self.net = QNetworkAccessManager()
         self.tray = QSystemTrayIcon()
@@ -271,6 +273,8 @@ class Tracker:
             old, self.reply = self.reply, None
             old.abort()
         self.base, self.key, self.demo = base, key, self.demoBox.isChecked()
+        self.cursor = None
+        self.events = {}
         self.previous.clear()
         self.submitted = True
         self.offline("Connecting…")
@@ -291,7 +295,15 @@ class Tracker:
             return
         req = QNetworkRequest(
             QUrl(
-                self.base + "/api/dashboard" + ("?demo_mode=true" if self.demo else "")
+                self.base
+                + "/api/dashboard?widget=true"
+                + (
+                    "&demo_mode=true"
+                    if self.demo
+                    else "&since=" + self.cursor
+                    if self.cursor
+                    else ""
+                )
             )
         )
         req.setAttribute(
@@ -314,7 +326,11 @@ class Tracker:
         try:
             if code != 200:
                 raise ValueError()
-            data = summary(json.loads(bytes(reply.readAll())))
+            response = json.loads(bytes(reply.readAll()))
+            self.events = merge_events(self.events, response)
+            response["events"] = self.events.values()
+            data = summary(response)
+            self.cursor = response.get("cursor")
             if data["demo"] is not self.demo:
                 raise ValueError()
             self.display(data)

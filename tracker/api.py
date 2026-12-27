@@ -1,7 +1,8 @@
 import json
 import os
 import secrets
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
+import threading
 from . import collect
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -13,6 +14,7 @@ from sqlalchemy.exc import IntegrityError
 
 from .domain import Budget, Charge, Event, Limit, OpenAI, prices
 from .mock import demo
+from .feed import Feed, mark, revision_table
 
 schema = MetaData()
 records = Table(
@@ -22,6 +24,9 @@ records = Table(
     Column("identity", String(700), primary_key=True),
     Column("payload", JSON, nullable=False),
 )
+
+
+revisions = revision_table(schema)
 
 
 def assess(b, rows, now):
@@ -65,6 +70,7 @@ def create(
     extra=(),
     account=None,
     reports=None,
+    on_poll=None,
 ):
     status = {"Codex": "Off", "OpenAI billing": "Off"}
 
@@ -78,6 +84,9 @@ def create(
             sessions=sessions,
             extra=extra,
             origin=record_origin,
+            activity=record_activity,
+            checkpoints=checkpoint,
+            batch=transaction,
         )
         try:
             yield
@@ -85,11 +94,12 @@ def create(
             shutdown()
             db.dispose()
 
-    app = FastAPI(title="Token Cat", version="0.3.1", lifespan=lifespan)
+    app = FastAPI(title="Token Cat", version="0.4.0", lifespan=lifespan)
     if desktop_router is not None:
         app.include_router(desktop_router)
     db = create_engine(url or os.getenv("DATABASE_URL", "sqlite:///usage.db"))
     schema.create_all(db)
+    feed = Feed(db, records, revisions)
     key = token if token is not None else os.getenv("TRACKER_TOKEN", "")
     if not key and (
         sessions
@@ -111,19 +121,39 @@ def create(
 
     auth = [Depends(authorize)]
 
+    pending = threading.local()
+
+    @contextmanager
+    def transaction():
+        if getattr(pending, "connection", None) is not None:
+            yield pending.connection
+            return
+        with db.begin() as conn:
+            pending.connection = conn
+            pending.keys = set()
+            try:
+                yield conn
+                if pending.keys:
+                    mark(conn, revisions, pending.keys)
+            finally:
+                pending.connection = None
+                pending.keys.clear()
+
     def put(kind, identity, payload, replace=False, automated=False):
         ident = json.dumps(identity, ensure_ascii=False, separators=(",", ":"))
         if len(ident) > 700:
             raise HTTPException(422, "Identity too long")
         where = (records.c.kind == kind) & (records.c.identity == ident)
         try:
-            with db.begin() as conn:
+            with transaction() as conn:
                 old = conn.scalar(select(records.c.payload).where(where))
                 if old is not None:
                     if old == payload:
                         return old
                     if automated and kind == "origin":
-                        return old
+                        if "background" in old:
+                            return old
+                        payload["client"] = old["client"]
                     if (
                         automated
                         and kind == "charge"
@@ -151,14 +181,46 @@ def create(
                             kind=kind, identity=ident, payload=payload
                         )
                     )
+                if kind != "sample":
+                    pending.keys.add((kind, ident))
         except IntegrityError:
             raise HTTPException(409, "Concurrent write, retry")
         return payload
 
-    def record_origin(item, client):
-        put("origin", item.id, {"id": item.id, "client": client}, automated=True)
+    def record_origin(item, client, window, background):
+        put(
+            "origin",
+            item.id,
+            dict(
+                id=item.id, client=client, context_window=window, background=background
+            ),
+            True,
+            True,
+        )
+
+    def checkpoint(key, state=None):
+        if state is not None:
+            return put("checkpoint", key, state, True, True)
+        with db.connect() as conn:
+            return conn.scalar(
+                select(records.c.payload).where(
+                    records.c.kind == "checkpoint",
+                    records.c.identity == json.dumps(key),
+                )
+            )
+
+    def record_activity(row):
+        put("activity", row["id"], row, True, True)
+
+    def observe(data):
+        row = data.model_dump(mode="json")
+        row["observed"] = data.observed.astimezone(UTC).isoformat()
+        row["reset"] = data.reset.astimezone(UTC).isoformat()
+        key = [data.source, data.window, row["observed"]]
+        put("history", key, row, True, True)
 
     def record_limit(data):
+        observe(data)
         put(
             "limit",
             [data.source, data.window],
@@ -166,6 +228,12 @@ def create(
             True,
             True,
         )
+
+    def account_windows(profile):
+        for window in profile.get("windows", []):
+            observe(Limit.model_validate(window))
+
+    app.state.account_windows = account_windows
 
     def record_charge(data):
         put(
@@ -196,9 +264,12 @@ def create(
 
     @app.put("/api/limits", dependencies=auth)
     def limit(data: Limit):
-        return put(
+        result = put(
             "limit", [data.source, data.window], data.model_dump(mode="json"), True
         )
+
+        observe(data)
+        return result
 
     @app.put("/api/budgets", dependencies=auth)
     def budget(data: Budget, demo_mode: bool = False):
@@ -207,38 +278,35 @@ def create(
         )
 
     @app.get("/api/dashboard", dependencies=auth)
-    def dashboard(demo_mode: bool = False):
+    def dashboard(
+        demo_mode: bool = False,
+        since: str | None = None,
+        widget: bool = False,
+        include_reports: bool = True,
+    ):
         now = datetime.now(UTC)
-        buckets = {
-            k: []
-            for k in (
-                ["sample"]
-                if demo_mode
-                else ["event", "charge", "budget", "limit", "origin"]
-            )
-        }
-        with db.connect() as conn:
-            for kind, row in conn.execute(
-                select(records.c.kind, records.c.payload).where(
-                    records.c.kind.in_(list(buckets))
-                )
-            ):
-                buckets[kind].append(row)
         if demo_mode:
+            with db.connect() as conn:
+                budgets = list(
+                    conn.scalars(
+                        select(records.c.payload).where(records.c.kind == "sample")
+                    )
+                )
             events, charges, limits = demo(now)
-            budgets = buckets["sample"]
+            delta = dict(
+                events=sorted(events, key=lambda e: e["at"], reverse=True),
+                incremental=False,
+                history=[],
+                activity=[],
+            )
             if not any(b["agent"] == "Code reviewer" for b in budgets):
                 budgets.append(
                     dict(agent="Code reviewer", tokens=45000, warn=80, period="daily")
                 )
         else:
-            events, charges, limits, budgets = map(
-                buckets.get, ["event", "charge", "limit", "budget"]
-            )
-            origins = {row["id"]: row["client"] for row in buckets["origin"]}
-            for event in events:
-                if event["source"] == "Codex local" and event["id"] in origins:
-                    event["client"] = origins[event["id"]]
+            events, charges, limits, budgets, delta = feed.read(since, widget)
+            if on_poll:
+                on_poll(events)
         profile = None if demo_mode or account is None else account()
         if profile and profile.get("windows"):
             limits = profile["windows"] + [
@@ -247,14 +315,16 @@ def create(
         return dict(
             now=now,
             account=profile,
-            reports=reports(events) if reports and not demo_mode else None,
+            reports=reports(events)
+            if reports and include_reports and not widget and not demo_mode
+            else None,
             scope="demo"
             if demo_mode
             else "device"
             if desktop_router is not None
             else "tracker",
             collectors={} if demo_mode else dict(status),
-            events=sorted(events, key=lambda e: e["at"], reverse=True),
+            **delta,
             charges=charges,
             limits=limits,
             budgets=[assess(b, events, now) for b in budgets],

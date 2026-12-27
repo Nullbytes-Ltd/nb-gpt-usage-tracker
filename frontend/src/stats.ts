@@ -2,6 +2,8 @@ export type Row = {
   id: string;
   source: string;
   client?: string;
+  context_window?: number | null;
+  background?: boolean;
   at: string;
   project: string;
   chat: string | null;

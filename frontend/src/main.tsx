@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import {
   Cat,
   Globe,
+  ChartNoAxesCombined,
   LayoutDashboard,
   MessagesSquare,
   Workflow,
@@ -27,6 +28,14 @@ import { localDay, bucket, group, sum, tokens, type Row } from "./stats";
 
 import { sessionStats, type Report, type SharedEvent } from "./stats";
 
+import { InsightsPanel, Countdown } from "./InsightsPanel";
+import {
+  mergeRows,
+  type WindowSample,
+  type Activity,
+  coverage,
+} from "./insights";
+
 type Budget = {
   agent: string;
   period: string;
@@ -37,6 +46,11 @@ type Budget = {
   status: string;
 };
 type Data = {
+  activity?: Activity[];
+  history?: WindowSample[];
+  diagnostics?: { skipped: number; malformed: number };
+  cursor?: string;
+  incremental?: boolean;
   scope?: "device" | "tracker" | "demo";
   reports?: {
     state: string;
@@ -91,6 +105,7 @@ const pages = [
   "Budgets & alerts",
   "Data sources",
   "Global usage",
+  "Usage insights",
 ];
 const icons = [
   LayoutDashboard,
@@ -101,6 +116,7 @@ const icons = [
   Bell,
   Database,
   Globe,
+  ChartNoAxesCombined,
 ];
 const colors = ["#6954ed", "#16b8ae", "#ffae52", "#548fed", "#ee79ae"];
 const fmt = (n: number | null) => (n == null ? "—" : n.toLocaleString("en-US"));
@@ -490,6 +506,7 @@ function Mix({ rows }: { rows: Row[] }) {
   );
 }
 function App() {
+  const latest = useRef<Data | null>(null);
   const seq = useRef(0);
   const pending = useRef(false);
   const [data, set] = useState<Data | undefined>(sample),
@@ -521,7 +538,15 @@ function App() {
         ).ok
       )
         throw Error("Budget could not be saved. Check agent and threshold.");
-      const res = await fetch("/api/dashboard" + query, { headers });
+      const previous = latest.current;
+      const cursor =
+        !demo && !previous?.demo && previous?.cursor
+          ? "&since=" + encodeURIComponent(previous.cursor)
+          : "";
+      const res = await fetch(
+        "/api/dashboard" + query + cursor + "&include_reports=" + (page === 7),
+        { headers },
+      );
       if (!res.ok)
         throw Error(
           res.status === 401
@@ -530,6 +555,26 @@ function App() {
         );
       const result = await res.json();
       if (request !== seq.current) return;
+      if (result.incremental && previous) {
+        result.events = mergeRows<Row>(previous.events, result.events, (r) =>
+          JSON.stringify([r.source, r.id]),
+        );
+        if (result.events !== previous.events)
+          result.events.sort(
+            (a: Row, b: Row) => Date.parse(b.at) - Date.parse(a.at),
+          );
+        result.activity = mergeRows<Activity>(
+          previous.activity ?? [],
+          result.activity ?? [],
+          (a) => a.id,
+        );
+        result.history = mergeRows<WindowSample>(
+          previous.history ?? [],
+          result.history ?? [],
+          (l) => JSON.stringify([l.source, l.window, l.observed]),
+        );
+      }
+      latest.current = result;
       set(result);
       fail("");
     } catch (e) {
@@ -562,11 +607,12 @@ function App() {
   }, []);
   useEffect(() => {
     if (!data || sample || data.demo) return;
+    if (page === 7 && !pending.current) load(false);
     const next = window.setInterval(() => {
       if (!pending.current && !document.hidden) load(false);
     }, 5000);
     return () => window.clearInterval(next);
-  }, [data?.demo, token]);
+  }, [data?.demo, token, page]);
   if (!data)
     return (
       <main>
@@ -766,7 +812,7 @@ function App() {
           );
         })}
         <footer>
-          <small>Token Cat</small>v0.3.1
+          <small>Token Cat</small>v0.4.0
         </footer>
       </aside>
       <main>
@@ -810,7 +856,7 @@ function App() {
         {error && <p role="alert">{error}</p>}
         <div className="line title">
           <h1>{pages[page]}</h1>
-          {page < 5 && (
+          {(page < 5 || page === 8) && (
             <div className="line">
               <select
                 aria-label="Project"
@@ -838,13 +884,26 @@ function App() {
             </div>
           )}
         </div>
-        {page < 5 && (
+        {(page < 5 || page === 8) && (
           <p className="range">
             <CalendarDays size={15} />
             {days[0]} — {endDay} · {page === 4 ? "UTC" : "local time"} ·{" "}
             {device ? "This device" : demo ? "Demo" : "This tracker"} · —
             unavailable · totals use known values only
           </p>
+        )}
+        {page === 8 && (
+          <InsightsPanel
+            rows={rows}
+            activity={(data.activity ?? []).filter(
+              (a) => !project || a.project === project,
+            )}
+            history={data.history ?? []}
+            limits={limits}
+            now={now}
+            start={days[0]}
+            diagnostics={data.diagnostics}
+          />
         )}
         {page === 7 && <GlobalUsage data={data} weekly={weekly} />}
         {page === 0 && (
@@ -868,12 +927,18 @@ function App() {
                       : "Unavailable"}
                   </strong>
                   <small>
-                    {weekly
-                      ? "Resets " + clock(weekly.reset) + " local"
-                      : "No active weekly snapshot"}
+                    {weekly ? (
+                      <Countdown reset={weekly.reset} now={now} />
+                    ) : (
+                      "No active weekly snapshot"
+                    )}
                   </small>
                 </div>
               </div>
+              <button className="link" onClick={() => navigate(8)}>
+                Usage insights · {coverage(rows).priced} of {measured.length}{" "}
+                measured records priced <ArrowRight size={14} />
+              </button>
               {device && (
                 <p>
                   <button className="link" onClick={() => navigate(7)}>

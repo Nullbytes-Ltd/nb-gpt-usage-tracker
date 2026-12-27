@@ -120,6 +120,12 @@ Use **Check for updates… → Update and restart** in the cat menu. Token Cat b
 
 Starting with v0.3.0, installed clients verify an Ed25519-signed update manifest. The v0.2.3 updater checks GitHub digests only. Earlier versions require manual installation. Existing data from the original nb-gpt-usage-tracker app stays in its original folder. [Backup locations and manual upgrades](desktop/README.md#data-and-upgrades) · [Telemetry and billing](docs/live.md).
 
+## Usage insights in v0.4.0
+
+Open **Dashboard → Usage insights** in a v0.4.0 build. Choose a project and date range, then select a session to see timed turns, estimated context usage and compactions. Compare automatic reviews and subagents with your main activity. Check **Priced tokens** before interpreting an estimated cost. Missing prices can leave part of the measured usage out of that estimate.
+
+Choose an allowance source and reset cycle to see how usage changed. The countdown follows the provider’s reset time. Your widget still counts local sessions and **Global usage** remains the place to compare computers. [How measurements, history and privacy work](docs/live.md#usage-insights).
+
 ## Optional self-hosting
 
 For a shared ledger or an always-on API, run the MIT-licensed tracker separately and connect Token Cat to it.

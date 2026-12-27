@@ -3,6 +3,7 @@
 from datetime import datetime
 import sys
 import math
+from summary import countdown
 from PySide6.QtCore import Qt, QPoint, QRectF, QPointF, QSettings, QTimer
 from PySide6.QtGui import (
     QColor,
@@ -294,6 +295,8 @@ class Meter(QWidget):
             if self.delta and self.tick >= self.delta[1]:
                 self.delta = None
             self.update(0, 40, 364, 118)
+            if self.tick % 6 == 0:
+                self.update(16, 302, 332, 64)
 
     def render_data(self, data, reason=""):
         if (
@@ -451,12 +454,25 @@ class Meter(QWidget):
             True,
             True,
         )
-        pill(p, 23, 338, 317, 8, 4, "#30304c")
+        if a:
+            left = countdown(a["reset"])
+            text(
+                p,
+                23,
+                346,
+                317,
+                ("Resets in " + left if left != "Awaiting refresh" else left)
+                if not demo
+                else "Demo allowance",
+                11,
+                muted,
+            )
+        pill(p, 23, 334, 317, 8, 4, "#30304c")
         if a and d["remaining"] > 0:
             pill(
                 p,
                 23,
-                338,
+                334,
                 317 * d["remaining"] / 100,
                 8,
                 4,

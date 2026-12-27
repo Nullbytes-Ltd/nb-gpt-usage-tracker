@@ -2,7 +2,7 @@
 
 ## Start with local Codex data
 
-The desktop and browser poll the tracker every five seconds. The collector runs inside the server in a separate thread. A token event can take two polling intervals to appear, plus any delay before Codex writes it. The cat counts measured tokens, including cached input and reasoning within output. The activity graph covers the current UTC minute and the prior 29 minutes. The daily total resets at 00:00 UTC.
+The desktop and browser poll the tracker every five seconds. The collector runs inside the server in a separate thread. A token event can take two polling intervals to appear, plus any delay before Codex writes it. The cat counts measured tokens, including cached input and reasoning within output. The activity graph covers the current UTC minute and the prior 29 minutes. The personal daily total resets at local midnight.
 
 The standard server defaults to both collectors off. For local collection use one server process per ledger, set TRACKER_TOKEN to a private random value and set NB_CODEX_SESSIONS to your own Codex sessions directory before launch. The server refuses to start with collectors enabled and no token.
 
@@ -16,6 +16,20 @@ On macOS use `export NB_CODEX_SESSIONS="$HOME/.codex/sessions"` before the same 
 The reader checks rollout JSONL files modified in the last seven days, including earlier activity within those files. It scans from the beginning on restart and tails complete new lines while running. The event identity combines a hashed session ID and cumulative token count. A new measured record requires a turn context, increasing cumulative count and matching last-request breakdown. This skips repeated notifications, inherited baselines and ambiguous gaps. A counter reset within the same session can cause undercounting. Never submit the same usage again via a push adapter.
 
 Session files may contain sensitive content. The reader processes them locally and stores only pseudonymous chat, turn and project identifiers, provider and model metadata, timestamps, token measurements, derived estimates and allowance snapshots. Hashed identifiers are for grouping and are not guaranteed anonymous. Local Codex files are an implementation detail and their format can change. Sessions on other computers and personal ChatGPT conversations are outside this feed.
+
+## Usage insights
+
+- **Allowance history** groups actual observations by source, window and reset time across projects. The chart plots percent used. The live bar shows percent left. After reset, wait for a fresh observation. Gaps between readings are unknown. A shared login can consume allowance on several devices. Switching logins on the same tracker can mix history because no account identifier is stored.
+- **Session timing** spans the first observed start through the last observed finish. Active time merges overlapping completed or aborted turns within the date range. It includes tool waits. A tilde marks intervals inferred from paired timestamps when Codex omits duration. Open turns do not add active time.
+- **Context** estimates input divided by the reported model window for a request. This is a proxy for occupancy. The timeline counts only explicit compaction markers.
+- **Activity** separates automatic review, explicit subagent sessions and main Codex work. A review inside a subagent counts once. Older records can lack attribution. Unmarked background work cannot be reliably isolated.
+- **Coverage** uses complete measured input and output records. Priced tokens are the share with a known API-equivalent estimate. Unpriced records still count toward measured tokens. Diagnostic counts cover tracked file checkpoints across projects and dates.
+
+On first scan the collector reads eligible logs modified in the last seven days. It can recover older observations inside those files. Other past gaps remain unknown. The tracker retains history, turn markers and checkpoints in the ledger. Checkpoints include a hashed path, byte position, boundary digest, pseudonymous identifiers, model metadata and counters. A changed boundary or truncated file triggers replay. Keep the database private. Session sharing excludes the new history, timings and checkpoints.
+
+### Dashboard polling
+
+Start with GET `/api/dashboard` and send the returned `cursor` as `since` on the next request. Keep separate cursors for each tracker and widget mode. For incremental responses, merge events by source and ID, activity by ID and history by source, window and observation time. Replace other fields. Replace everything when incremental is false, including after a server restart. Set `widget=true` to omit history, activity and shared reports or `include_reports=false` to omit just shared reports.
 
 ## Billing
 

@@ -60,7 +60,10 @@ class Local:
     def poll(self):
         while not self.end_poll.is_set():
             try:
-                self.account = read_account(self.end_poll, self.options.get("cli", ""))
+                profile = read_account(self.end_poll, self.options.get("cli", ""))
+                if not self.end_poll.is_set():
+                    self.account_windows(profile)
+                    self.account = profile
             except FileNotFoundError:
                 self.account = {"state": "Codex executable not found"}
             except Exception:
@@ -91,10 +94,12 @@ class Local:
             self.key,
             desktop_router=router,
             reports=lambda events: combined(events, self.sharing),
+            on_poll=self.sharing.snapshot if self.sharing else None,
             sessions=sessions if self.codex else "",
             extra=self.options.get("folders", []),
             account=(lambda: self.account) if self.options.get("account") else None,
         )
+        self.account_windows = app.state.account_windows
         app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1"])
         self.sock = socket.socket()
         self.sock.bind(("127.0.0.1", 0))

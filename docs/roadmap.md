@@ -6,7 +6,8 @@
 | 0.2.0 | Local Codex log reader, Token Cat, hourly organization billing sync and Astra pricing | Replay tests across reconnects and resets, reconcile a complete project day against a provider export |
 | 0.3.0 | Read-only Codex App Server snapshots, multiple local and WSL sources, client attribution and signed update manifests | No duplicate events, isolated account totals and signature tampering tests |
 | 0.3.1 | Local midnight rollover, personal widget and optional encrypted session sharing | Verify isolated device totals, deduplication and all desktop packages |
-| 0.3.x | Migrations, indexed period rollups, pagination, retention controls and scoped writer credentials | Backfill parity and isolation tests on both databases |
-| 0.4.0 | Optional spend alerts, delivery history, signed webhooks and permissioned workspace connectors | Deduplicated delivery and documented telemetry coverage per connector |
+| 0.4.0 | Allowance history and countdowns, session timing, context and compactions, review and subagent breakdowns, coverage, checkpoints and incremental refresh | Replay and restart parity, dashboard tests and Windows, Apple silicon and Intel package checks |
+| 0.4.x | Migrations, indexed period rollups, pagination, retention controls and scoped writer credentials | Backfill parity and isolation tests on both databases |
+| 0.5.0 | Optional spend alerts, delivery history, signed webhooks and permissioned workspace connectors | Deduplicated delivery and documented telemetry coverage per connector |
 
 Personal ChatGPT automation remains conditional on a supported interface with explicit access and documented measurement semantics.

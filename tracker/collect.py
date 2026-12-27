@@ -4,7 +4,8 @@ import hashlib
 import json
 import os
 import threading
-from dataclasses import dataclass
+from contextlib import nullcontext
+from dataclasses import asdict, dataclass
 from datetime import datetime, UTC
 from decimal import Decimal
 from pathlib import Path
@@ -45,17 +46,79 @@ class Cursor:
     model: str | None = None
     effort: str | None = None
     previous: int = 0
+    background: bool = False
+    window: int | None = None
+    skipped: int = 0
+    malformed: int = 0
+    anchor: str = ""
+
+    def activity(self, r):
+        if not self.session:
+            return
+        p = r.get("payload") or {}
+        kind = r.get("type")
+        if kind == "compacted":
+            state = "Compaction"
+        elif (
+            kind == "event_msg"
+            and p.get("type") in ("task_started", "task_complete", "turn_aborted")
+            and p.get("turn_id")
+        ):
+            state = {
+                "task_started": "Started",
+                "task_complete": "Completed",
+                "turn_aborted": "Aborted",
+            }[p["type"]]
+        else:
+            return
+        dt = datetime.fromisoformat(r["timestamp"])
+        if dt.tzinfo is None:
+            raise ValueError()
+        at = dt.astimezone(UTC).isoformat()
+        execution = self.turn if state == "Compaction" else alias(p["turn_id"])
+        duration = p.get("duration_ms")
+        if (
+            state not in ("Completed", "Aborted")
+            or type(duration) != int
+            or not 0 <= duration <= 10**11
+        ):
+            duration = None
+        return dict(
+            id=alias("|".join((self.session, execution, state, at))),
+            chat=self.session,
+            execution=execution,
+            project=self.project,
+            at=at,
+            state=state,
+            duration_ms=duration,
+            background=self.background,
+        )
 
     def parse(self, r):
         p = r["payload"]
         if r["type"] == "session_meta":
             self.client = client_name(p)
+            source = p.get("source")
+            self.background = isinstance(source, dict) and "subagent" in source
+            self.turn = ""
+            self.previous = 0
+            self.project = "Codex"
+            self.model = self.effort = self.window = None
             self.session = alias(p["id"])
             if p.get("cwd"):
                 self.project = "Project " + alias(p["cwd"])[:8]
         elif r["type"] == "turn_context":
-            self.model = p.get("model")
-            self.effort = p.get("effort")
+
+            def metadata(key):
+                value = p.get(key)
+                return (
+                    value.strip()
+                    if isinstance(value, str) and 0 < len(value.strip()) <= 150
+                    else None
+                )
+
+            self.model = metadata("model")
+            self.effort = metadata("effort")
             self.turn = alias(p["turn_id"]) if p.get("turn_id") else ""
         elif r["type"] == "event_msg" and p.get("type") == "token_count":
             limits = p.get("rate_limits") or {}
@@ -83,6 +146,10 @@ class Cursor:
                 except (KeyError, ValueError, TypeError, OverflowError, OSError):
                     continue
             info = p.get("info") or {}
+            window = info.get("model_context_window")
+            self.window = (
+                window if type(window) == int and 0 < window <= 10**11 else None
+            )
             total = (info.get("total_token_usage") or {}).get("total_tokens")
             last = info.get("last_token_usage") or {}
             if type(total) != int or total <= self.previous:
@@ -91,8 +158,10 @@ class Cursor:
             self.previous = total
             # Forks and restored sessions may start with inherited cumulative totals.
             if not self.session or not self.turn or last.get("total_tokens") != change:
+                self.skipped += 1
                 return
             if last["input_tokens"] + last["output_tokens"] != change:
+                self.skipped += 1
                 return
             yield Event(
                 source="Codex local",
@@ -114,14 +183,23 @@ class Cursor:
 
 
 class LocalLogs:
-    def __init__(self, root):
+    def __init__(self, root, checkpoints=None, batch=nullcontext):
+        self.batch = batch
         self.root = Path(root)
         self.files = {}
+        self.checkpoints = checkpoints
 
-    def scan(self, ingest, limit, stop=None, origin=None):
+    @staticmethod
+    def fingerprint(f, pos):
+        # Validate both the header and the last committed boundary without storing log contents.
+        f.seek(0)
+        head = f.read(min(256, pos))
+        f.seek(max(0, pos - 256))
+        return hashlib.sha256(head + f.read(min(256, pos))).hexdigest()
+
+    def scan(self, ingest, limit, stop=None, origin=None, activity=None):
         if not self.root.is_dir():
             raise FileNotFoundError
-        snapshots = {}
         for file in self.root.rglob("rollout-*.jsonl"):
             if stop and stop.is_set():
                 return
@@ -132,13 +210,21 @@ class LocalLogs:
             stat = file.stat()
             if stat.st_mtime < time() - 7 * 86400:
                 continue
-            c = self.files.setdefault(file, Cursor())
-            if stat.st_size < c.pos:
-                c = self.files[file] = Cursor()
-            if stat.st_size == c.pos:
-                continue
-            with file.open("rb") as f:
+            key = alias(os.path.normcase(str(file.resolve())))
+            prior = self.files.get(file)
+            if prior is None and self.checkpoints:
+                prior = Cursor(**(self.checkpoints(key) or {}))
+            c = Cursor(**asdict(prior)) if prior else Cursor()
+            with file.open("rb") as f, self.batch():
+                if c.pos and (
+                    c.pos > stat.st_size or c.anchor != self.fingerprint(f, c.pos)
+                ):
+                    c = Cursor()
+                if c.pos == stat.st_size:
+                    self.files[file] = c
+                    continue
                 f.seek(c.pos)
+                start = c.pos
                 while f.tell() < stat.st_size:
                     if stop and stop.is_set():
                         return
@@ -147,37 +233,43 @@ class LocalLogs:
                         break
                     if any(
                         k in raw
-                        for k in (b"session_meta", b"turn_context", b"token_count")
+                        for k in (
+                            b"session_meta",
+                            b"turn_context",
+                            b"event_msg",
+                            b"compacted",
+                        )
                     ):
                         try:
-                            items = list(c.parse(json.loads(raw)))
+                            record = json.loads(raw)
+                            span = c.activity(record) if activity else None
+                            items = list(c.parse(record))
                         except (
                             ValueError,
                             KeyError,
                             TypeError,
                             AttributeError,
                             RecursionError,
+                            OverflowError,
                         ):
+                            c.malformed += 1
                             items = []
+                            span = None
+                        if span:
+                            activity(span)
                         for item in items:
                             if isinstance(item, Limit):
-                                k = item.source, item.window
-                                if (
-                                    k not in snapshots
-                                    or snapshots[k].observed < item.observed
-                                ):
-                                    snapshots[k] = item
+                                limit(item)
                             else:
-                                try:
-                                    ingest(item)
-                                    if origin:
-                                        origin(item, c.client)
-                                except Exception:
-                                    self.files.pop(file, None)
-                                    raise
+                                ingest(item)
+                                if origin:
+                                    origin(item, c.client, c.window, c.background)
                     c.pos = f.tell()
-        for item in snapshots.values():
-            limit(item)
+                if c.pos != start:
+                    c.anchor = self.fingerprint(f, c.pos)
+                    if self.checkpoints and not (stop and stop.is_set()):
+                        self.checkpoints(key, asdict(c))
+            self.files[file] = c
 
 
 def bills(client, end):
@@ -226,7 +318,19 @@ def bills(client, end):
     return [cost for day in days.values() for cost in convert(day)]
 
 
-def start(ingest, limit, charge, status, *, sessions=None, extra=(), origin=None):
+def start(
+    ingest,
+    limit,
+    charge,
+    status,
+    *,
+    sessions=None,
+    extra=(),
+    origin=None,
+    checkpoints=None,
+    activity=None,
+    batch=nullcontext,
+):
     stop = threading.Event()
     threads = []
 
@@ -246,7 +350,7 @@ def start(ingest, limit, charge, status, *, sessions=None, extra=(), origin=None
         t.start()
 
     root = os.getenv("NB_CODEX_SESSIONS") if sessions is None else sessions
-    guard = threading.Lock()
+    guard = threading.RLock()
 
     def serialized(fn):
         def write(*args):
@@ -257,19 +361,17 @@ def start(ingest, limit, charge, status, *, sessions=None, extra=(), origin=None
         return write
 
     def monitor(name, path, wsl=False):
-        logs = LocalLogs(path)
+        logs = LocalLogs(path, checkpoints, batch)
 
-        def remember(item, client):
+        def remember(item, client, window, background):
             if origin:
-                origin(item, client + (" · WSL" if wsl else ""))
+                origin(item, client + (" · WSL" if wsl else ""), window, background)
 
-        repeat(
-            name,
-            5,
-            lambda: logs.scan(
-                serialized(ingest), serialized(limit), stop, serialized(remember)
-            ),
-        )
+        def scan():
+            with guard:
+                logs.scan(ingest, limit, stop, remember, activity)
+
+        repeat(name, 5, scan)
 
     if root:
         monitor("Codex", root)

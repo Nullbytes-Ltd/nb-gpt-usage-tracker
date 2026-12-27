@@ -42,6 +42,29 @@ def count(n):
     return "—" if n is None else f"{n:,}"
 
 
+def merge_events(previous, response):
+    if not response.get("incremental"):
+        previous = {}
+    for row in response["events"]:
+        previous[(row["source"], row["id"])] = row
+    return previous
+
+
+def countdown(reset, now=None):
+    if now is None:
+        now = datetime.now(UTC)
+    import math
+
+    remaining = math.ceil((datetime.fromisoformat(reset) - now).total_seconds())
+    if remaining <= 0:
+        return "Awaiting refresh"
+    hours, secs = divmod(remaining, 3600)
+    minutes, secs = divmod(secs, 60)
+    if hours >= 24:
+        return f"{hours // 24}d {hours % 24}h {minutes}m"
+    return f"{hours:02}:{minutes:02}:{secs:02}"
+
+
 def summary(data, zone=None):
     now = datetime.fromisoformat(data["now"]).astimezone(UTC)
     local = now.astimezone(zone)
