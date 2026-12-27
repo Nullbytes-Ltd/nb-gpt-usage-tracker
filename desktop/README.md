@@ -1,5 +1,7 @@
 # Token Cat desktop · 0.3.1
 
+New to Token Cat? Follow the [illustrated installation and setup guide](https://github.com/Nullbytes-Ltd/token-cat#install-token-cat) for Windows 11 and macOS, including [how to pair two computers](https://github.com/Nullbytes-Ltd/token-cat#connect-two-computers).
+
 Token Cat includes the tracker, SQLite storage and web dashboard. Launch the app directly. You need no separate server, Docker, Python or API key for local Codex usage.
 
 ## Windows 11 x64

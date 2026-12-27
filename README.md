@@ -1,26 +1,126 @@
 # Token Cat
 
-Track AI agent usage from your Windows tray or Mac menu bar. Token Cat shows measured tokens, budget alerts and API cost estimates in a floating desktop widget. Open the dashboard to explore projects, chats, models and individual runs.
+See how many tokens you’ve used on this computer, check your Codex allowance, and explore individual sessions in a browser dashboard. The desktop app includes its own tracker. You can start without a separate server, API key, or cloud folder.
 
-**[Download Token Cat](https://github.com/Nullbytes-Ltd/token-cat/releases/latest)** · [Installation and upgrades](desktop/README.md) · [Telemetry and billing](docs/live.md)
+**[Download the latest release](https://github.com/Nullbytes-Ltd/token-cat/releases/latest)** · [Windows 11](#windows-11) · [macOS](#macos) · [First run](#first-run) · [Connect two computers](#connect-two-computers) · [Troubleshooting](#troubleshooting)
 
-## Desktop quick start
+| Windows 11 | macOS |
+|:---:|:---:|
+| <img src="docs/screenshots/windows-widget.png" width="300" alt="Windows widget with today’s tokens, a 30-minute chart, costs and account allowance"> | <img src="docs/screenshots/macos-widget.png" width="300" alt="Mac widget showing the pin, hide, Dashboard, refresh and settings controls"> |
 
-1. **Windows 11 x64** — Extract the full ZIP into a permanent folder and open `Token Cat.exe`. **macOS 14+** — Choose the Apple silicon or Intel DMG and drag `Token Cat.app` to Applications.
-2. Keep the built-in tracker selected. Choose **Read local Codex session logs** to enable collection, then click **Connect**. Everything runs locally without a separate server or Docker.
-3. Use the cat menu to **Open dashboard** or enable **Start at login**. You can turn it off from the same menu.
+*These are real Token Cat v0.3.1 screens with sample data. The setup dialogs below were captured on Windows. The same settings are available on Mac, except for WSL.*
 
-**Codex account and VS Code** — In the cat menu, open **Codex account & sources…** to read plan, usage and limit summaries through your existing Codex sign-in. See **Data sources** in the dashboard. Local VS Code sessions use the same reader as the CLI. Add separate sessions folders or a Windows Subsystem for Linux (WSL) distribution if needed. [Setup and coverage](desktop/README.md#codex-account-and-sources).
+## Install Token Cat
 
-**Updates** — The app checks GitHub daily for stable releases. Use **Check for updates…** to check manually or **Automatically check for updates** to turn scheduled checks off. Choose **Update and restart** to install. Token Cat backs up your local database before replacing the app. Starting with v0.3.0, installed clients require an Ed25519-signed release manifest. [Update and backup details](desktop/README.md#updates).
+Open the [latest release](https://github.com/Nullbytes-Ltd/token-cat/releases/latest) and expand **Assets**. Choose **one** file by its ending. You can ignore the source code archives.
 
-Token Cat was previously named nb-gpt-usage-tracker. Existing desktop data stays in its original folder. Versions through v0.2.2 require manual installation. The v0.2.3 updater checks GitHub digests only. Windows releases lack Authenticode signing and Mac apps are ad-hoc signed without notarization.
+| Your computer | Download the file ending in |
+|---|---|
+| Windows 11 on an Intel or AMD x64 PC | `windows-x64.zip` |
+| Mac with Apple silicon, such as M1, M2 or M3 | `macos-arm64.dmg` |
+| Mac with an Intel processor | `macos-x86_64.dmg` |
 
-Codex logs can be incomplete. Native ChatGPT conversations are unavailable. Token Cat keeps estimated API equivalents separate from imported API charges and subscription fees.
+> **Before opening the app**
+>
+> Windows builds lack Authenticode signing. Mac builds are ad-hoc signed and haven’t been notarized by Apple. Your computer may display a warning. Download from the official release above and stop if you can’t verify the source or your computer reports malware. See [Apple’s app safety guide](https://support.apple.com/en-us/102445).
+
+### Windows 11
+
+1. Open **Downloads** in File Explorer. Right-click the ZIP and choose **Extract All**.
+2. Choose a permanent folder you can write to, such as **Documents → Token Cat**, and select **Extract**.
+3. Open the extracted folder and double-click **Token Cat.exe**. Keep the `_internal` folder next to it. To put the cat on your desktop, make a shortcut to the EXE.
+4. Find the cat by the clock. Select **Show hidden icons** if needed. **Right-click** the cat for settings. A left-click shows or hides the widget.
+
+Continue to [First run](#first-run).
+
+### macOS
+
+1. Open ** → About This Mac**. You need macOS 14 or later. Look for **Chip** to identify Apple silicon or **Processor** to identify Intel. [Apple’s illustrated guide](https://support.apple.com/en-us/116943) shows where to look.
+2. Open the matching DMG in Finder. Drag **Token Cat** onto **Applications**.
+3. Eject the disk image. Open **Finder → Applications → Token Cat**.
+4. Click the cat in the **menu bar** at the top of the screen. Token Cat runs there without a Dock icon.
+
+## First run
+
+Open **Connection…** from the cat menu if the setup window isn’t already open. You can also use **•••** on the widget.
+
+1. Leave **Use built-in tracker on this computer** checked.
+2. Check **Read local Codex session logs every 5 seconds**. Leave the external address and tracker token blank. Keep **View synthetic demo** off for your own activity.
+3. Click **Connect**. Complete a request in Codex on this computer, then allow a few seconds for the log to update.
+4. Click **Dashboard ↗** on the widget or **Open dashboard** in the cat menu. Look under **Conversations** for the session and **Agent executions** for individual runs.
+
+<img src="docs/screenshots/connection.png" width="430" alt="Connection window with built-in tracker and local Codex logs selected, demo off and Connect at bottom right">
+
+**What should I see?** The widget shows this computer’s measured tokens since local midnight. The chart always covers the last 30 minutes, even across midnight. A dash means a value is unavailable. **API equivalent** estimates what comparable API usage would cost. **API cost** comes from imported charges. Neither tells you how much of a subscription fee a session used.
+
+Drag the widget to move it. Click the diamond to keep it on top or **×** to hide it. Choose **Show Token Cat** in the cat menu to bring it back. Enable **Start at login** there if you want the app to open automatically.
+
+## Show your Codex allowance
+
+This is optional. Local sessions work without account access. Token Cat reads Codex usage through your existing Codex sign-in. It cannot import ordinary ChatGPT conversations.
+
+1. Sign in to Codex on this computer. Open the cat menu and select **Codex account & sources…**.
+2. Check **Read account usage and limits every five minutes**. Leave auto-detection enabled unless you need to locate the trusted Codex executable.
+3. Choose **Save**, then reopen the dashboard from the cat menu. Check **Data sources** for the connection status.
+
+<img src="docs/screenshots/sources.png" width="510" alt="Codex sources window with account limits enabled, additional session folders, device sharing and Save">
+
+The allowance bar shows the percentage **left** in the named account window. Hover over it for the reset time. Other devices can use the same allowance. A weekly reset leaves your local session history intact.
+
+**Using VS Code?** If the extension uses your default Codex folder, the local reader already covers it. For another profile, choose **Add sessions folder…** and select that profile’s `sessions` directory. On Windows, **Add WSL…** lets you select your own Linux session folder. [More about supported sources](desktop/README.md#codex-account-and-sources).
+
+## Connect two computers
+
+**Skip this section for a single computer.** To see another device’s sessions, both people must opt in. Signing in to Codex on two computers doesn’t sync their session histories. Each widget stays personal.
+
+### Prepare a private folder
+
+Use a folder that **syncs between both computers** and appears in File Explorer and Finder. Two unrelated folders with the same name won’t work.
+
+For example, install [Google Drive for desktop](https://support.google.com/drive/answer/10838124) on both computers. Create **Token Cat Shared Usage** inside **My Drive**. With separate Google accounts, [share only this folder](https://support.google.com/drive/answer/7166529) with the other person as **Editor** and keep general access restricted. The recipient can [add a shortcut to My Drive](https://support.google.com/drive/answer/2375057) from **Shared with me**.
+
+> **What gets shared?** An encrypted report includes earlier recorded Codex activity, timestamps, pseudonymous session references, token counts and available cost estimates. Prompts, replies and login credentials stay out of the report. Anyone with both the pairing code and folder access can read and publish reports. Keep the code separate from the folder. Never share your raw Codex logs or Token Cat data directory.
+
+### Pair the devices
+
+On **both computers**, complete [First run](#first-run), then open **Codex account & sources… → Share sessions with another device…**.
+
+| Step | First computer | Second computer |
+|---|---|---|
+| 1 | Check **Share this profile’s session usage**. | Check the same box. |
+| 2 | Enter a label such as `Alex · Windows`. | Choose a different label such as `Sam · Mac`. |
+| 3 | Click **Select private synced folder…** and choose the folder you created. | Select the same shared folder in Finder or File Explorer. |
+| 4 | Click **Generate code on first device**. Use **Show pairing code** to copy it privately. | Paste the first computer’s code. Generate the code only once. |
+| 5 | Click **OK**, then **Save** in the parent window. | Click **OK**, then **Save**. |
+
+<img src="docs/screenshots/sharing.png" width="490" alt="Shared sessions setup showing a Windows label, a Google Drive folder and the empty pairing code field">
+
+### Check that sharing works
+
+Reopen **Dashboard → Global usage**. Leave both apps running and allow time for the 30-second report check plus cloud sync. Look for both labels under **Linked Codex sessions**. Use the device filter to compare users and **All recorded** to include earlier sessions.
+
+![Global usage with two example profiles, individual session token counts and estimated API costs](docs/screenshots/global-usage.png)
+
+**Account totals** come from Codex. **Linked Codex sessions** come from participating profiles. Token Cat counts duplicate events once and keeps the account total separate. Each label is chosen by the user. It identifies a device or profile. [Sharing limits and how to stop sharing](desktop/README.md#global-usage-and-paired-profiles).
+
+## Troubleshooting
+
+| What you see | What to try |
+|---|---|
+| The cat disappeared | Open the tray or menu bar and choose **Show Token Cat**. If the icon is missing, launch the app again. |
+| The widget says **DEMO** | Open **•••**, clear **View synthetic demo from this tracker**, then click **Connect**. |
+| No sessions after a request | Check local log collection, the selected Codex profile and **Data sources**. Some clients omit token counts. |
+| The dashboard stopped refreshing after **Save** | Saving sources restarts the built-in tracker. Open a fresh dashboard from the cat menu. |
+| Only one device appears | Check that both devices can write to the same synced folder, use one pairing code and have completed both **OK** and **Save**. Check **Report updated** and try **All recorded**. |
+| Weekly allowance is unavailable | Check the Codex sign-in and account option. An expired window needs a fresh snapshot. Some accounts or clients don’t report limits. |
+
+## Updates and backups
+
+Use **Check for updates… → Update and restart** in the cat menu. Token Cat backs up the usage database before replacing the app. You can toggle **Automatically check for updates** in the same menu.
+
+Starting with v0.3.0, installed clients verify an Ed25519-signed update manifest. The v0.2.3 updater checks GitHub digests only. Earlier versions require manual installation. Existing data from the original nb-gpt-usage-tracker app stays in its original folder. [Backup locations and manual upgrades](desktop/README.md#data-and-upgrades) · [Telemetry and billing](docs/live.md).
 
 ## Optional self-hosting
-
-In the source build, [Global usage](desktop/README.md#global-usage-and-paired-profiles) compares opt-in session reports from multiple devices. Measured activity rolls over at local midnight. Account allowance resets follow Codex. Budget periods and billed project days remain in UTC.
 
 For a shared ledger or an always-on API, run the MIT-licensed tracker separately and connect Token Cat to it.
 
