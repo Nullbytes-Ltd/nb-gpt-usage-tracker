@@ -3,6 +3,21 @@ on: [push, pull_request]
 permissions:
   contents: read
 jobs:
+  relay:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - run: pip install -r requirements-dev.txt 'moto[dynamodb]' cfn-lint
+      - run: python relay/build_template.py Token-Cat-Sync-AWS.yaml
+      - run: cfn-lint Token-Cat-Sync-AWS.yaml
+      - run: python -m pytest tests/test_relay_aws.py
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Token-Cat-Sync-AWS
+          path: Token-Cat-Sync-AWS.yaml
   verify:
     runs-on: ubuntu-latest
     services:

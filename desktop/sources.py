@@ -7,6 +7,8 @@ import re
 import sys
 from PySide6.QtWidgets import (
     QCheckBox,
+    QRadioButton,
+    QComboBox,
     QDialog,
     QDialogButtonBox,
     QFileDialog,
@@ -63,7 +65,7 @@ def folder_path(name):
 class Sources(QDialog):
     def __init__(self, options):
         super().__init__()
-        self.sharing = options.get("sharing")
+        self.original = options
         self.setWindowTitle("Token Cat · Codex sources")
         self.setMinimumWidth(490)
         layout = QVBoxLayout(self)
@@ -90,6 +92,24 @@ class Sources(QDialog):
         self.account = QCheckBox("Read account usage and limits every five minutes")
         self.account.setChecked(options.get("account", False))
         layout.addWidget(self.account)
+        self.profile = QLineEdit(options.get("profile", ""))
+        self.profile.setMaxLength(32)
+        self.profile.setPlaceholderText(
+            "Optional account label for new allowance readings"
+        )
+        layout.addWidget(self.profile)
+        from zoneinfo import available_timezones
+
+        self.zone = QComboBox()
+        self.zone.addItem("Device time for usage · UTC for budgets", "")
+        for zone in sorted(available_timezones()):
+            self.zone.addItem(zone, zone)
+        self.zone.setCurrentIndex(
+            max(0, self.zone.findData(options.get("timezone", "")))
+        )
+        zone_row = row()
+        zone_row.addWidget(QLabel("Reporting timezone"))
+        zone_row.addWidget(self.zone)
         note(
             "Uses the signed-in Codex CLI. Token Cat keeps the plan and account totals in memory. It never requests your password or token."
         )
@@ -118,31 +138,201 @@ class Sources(QDialog):
         note(
             "Choose only your own Codex sessions folders. Logs can contain private text. Removing a folder stops collection and keeps earlier events. Saving restarts the local tracker. Reopen the dashboard from the cat menu."
         )
-        self.share_button = QPushButton(
-            "Shared sessions · on"
-            if self.sharing
-            else "Share sessions with another device…"
+        note(
+            "To change how devices share usage, choose Sharing & sync from the cat menu."
         )
-        self.share_button.clicked.connect(self.configure_sharing)
-        layout.addWidget(self.share_button)
         actions = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
         actions.accepted.connect(self.save)
         actions.rejected.connect(self.reject)
         layout.addWidget(actions)
 
+    def choose_cli(self):
+        value, _ = QFileDialog.getOpenFileName(
+            self, "Select the trusted Codex executable"
+        )
+        if value:
+            self.cli.setText(value)
+
+    def choose(self, path):
+        value = QFileDialog.getExistingDirectory(
+            self,
+            "Select a Codex sessions folder",
+            path,
+            QFileDialog.ShowDirsOnly | QFileDialog.DontResolveSymlinks,
+        )
+        if value:
+            try:
+                value = folder_path(value)
+                if Path(value) not in [Path(x) for x in self.paths()]:
+                    self.folders.addItem(value)
+            except ValueError as exc:
+                QMessageBox.warning(self, "Codex sources", str(exc))
+
+    def paths(self):
+        return [self.folders.item(i).text() for i in range(self.folders.count())]
+
+    def wsl(self):
+        names = wsl_names()
+        if not names:
+            QMessageBox.information(
+                self, "WSL", "No registered WSL distributions found."
+            )
+            return
+        name, ok = QInputDialog.getItem(
+            self,
+            "WSL sessions",
+            "Opening a distribution can start WSL. Choose your home folder, then .codex → sessions.",
+            names,
+            0,
+            False,
+        )
+        if ok:
+            self.choose(f"//wsl.localhost/{name}/home")
+
+    def save(self):
+        cli = self.cli.text().strip()
+        if cli and (
+            not Path(cli).is_absolute()
+            or Path(cli).name.lower() not in ("codex", "codex.exe")
+            or not Path(cli).is_file()
+        ):
+            QMessageBox.warning(
+                self,
+                "Codex sources",
+                "Choose the native codex or codex.exe file, or leave the field blank.",
+            )
+            return
+        self.options = {
+            **self.original,
+            "cli": cli,
+            "timezone": self.zone.currentData(),
+            "profile": self.profile.text().strip(),
+            "account": self.account.isChecked(),
+            "folders": self.paths(),
+        }
+        self.accept()
+
+
+class SharingSetup(QDialog):
+    def __init__(self, options, first=False, parent=None):
+        super().__init__(parent)
+        from sharing import sharing_mode
+
+        self.options = dict(options)
+        self.sharing = options.get("sharing")
+        self.setWindowTitle(
+            "Welcome to Token Cat" if first else "Token Cat · Sharing & sync"
+        )
+        self.setFixedWidth(494)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(25, 21, 25, 22)
+        layout.setSpacing(11)
+
+        def note(text):
+            label = QLabel(text)
+            label.setWordWrap(True)
+            layout.addWidget(label)
+
+        note("<h2>How would you like to share usage?</h2>")
+        note(
+            "Your cat shows this computer’s usage. Open Global usage to compare sessions across devices."
+        )
+        self.choices = {}
+        self.setStyleSheet("""
+            QDialog { background: #f7f8fc; }
+            QLabel, QRadioButton, QCheckBox { color:#1b2140; font-size:13px; }
+            QRadioButton { font-size:14px; color:#4f37bc; }
+            QRadioButton::indicator { width:15px; height:15px; border-radius:8px; background:white; border:1px solid #929ab7; }
+            QRadioButton::indicator:checked { background:#6954ed; border:2px solid #dbd3ff; }
+            """)
+        for value, title, hint in [
+            (
+                "folder",
+                "Google Drive · Recommended",
+                "Free with available Drive storage. Use a private shared folder and a pairing code. Requires Google Drive for desktop or another synced folder.",
+            ),
+            (
+                "sync",
+                "Token Cat Sync",
+                "Send encrypted reports through a hosted relay. Join with an invitation or set up your own relay. Hosting charges may apply.",
+            ),
+            (
+                "local",
+                "Just this computer",
+                "Keep collecting locally without sending or receiving reports.",
+            ),
+        ]:
+            button = QRadioButton(title)
+            button.setStyleSheet("font-weight:600; padding-top:5px")
+            self.choices[value] = button
+            layout.addWidget(button)
+            note(hint)
+        self.choices.get(
+            "folder" if first else sharing_mode(options), self.choices["local"]
+        ).setChecked(True)
+        self.logs = QCheckBox("Read local Codex usage every 5 seconds")
+        if first:
+            layout.addWidget(self.logs)
+            note(
+                "No prompts or replies are saved. Sharing starts only after setup. Change this later in the Sharing & sync menu."
+            )
+        else:
+            note(
+                "Switching pauses the previous method. Old reports and pairing settings remain. Disconnect links first to revoke them. Reopening a method can sync activity collected during the pause."
+            )
+        buttons = QHBoxLayout()
+        cancel = QPushButton("Skip for now" if first else "Cancel")
+        cancel.clicked.connect(self.reject)
+        self.next = QPushButton()
+        self.next.setDefault(True)
+        self.next.setStyleSheet(
+            "background:#6954ed;color:white;border:0;border-radius:7px;padding:9px 16px"
+        )
+        self.next.clicked.connect(self.save)
+        for option in self.choices.values():
+            option.toggled.connect(self.title)
+        self.title()
+        buttons.addWidget(cancel)
+        buttons.addStretch()
+        buttons.addWidget(self.next)
+        layout.addLayout(buttons)
+
+    def title(self):
+        self.next.setText(
+            "Set up folder…"
+            if self.choices["folder"].isChecked()
+            else "Open Global usage"
+            if self.choices["sync"].isChecked()
+            else "Use local only"
+        )
+
+    def save(self):
+        mode = next(k for k, b in self.choices.items() if b.isChecked())
+        if mode == "folder":
+            if not self.configure_sharing():
+                return
+            self.options["sharing"] = self.sharing
+            if not self.sharing:
+                mode = "local"
+        self.options["sharing_mode"] = mode
+        self.accept()
+
     def configure_sharing(self):
         existing = self.sharing or {}
         dialog = QDialog(self)
-        dialog.setWindowTitle("Token Cat · Shared sessions")
-        dialog.setMinimumWidth(475)
+        dialog.setWindowTitle("Token Cat · Google Drive or synced folder")
+        dialog.setStyleSheet(
+            "QDialog {background: #f7f8fc;} QLabel, QCheckBox {color:#1b2140;} QLineEdit {color:#1b2140;background:white; border:1px solid #ccd3e8;border-radius:6px;padding:7px} "
+        )
+        dialog.setFixedWidth(500)
         layout = QVBoxLayout(dialog)
         notice = QLabel(
-            "Use a private synced folder dedicated to this group. Anyone with the folder and pairing code can read or publish reports. All recorded Codex sessions, including earlier activity, share timestamps, pseudonymous IDs, token counts and estimated costs. No messages or sign-in credentials are shared. The pairing code stays in local preferences. Turning sharing off leaves previous reports in the folder."
+            "Install Google Drive for desktop on both computers. Create a private folder and share it with the other person as Editor. Select that same folder on each computer. Generate one code and send it privately to the other person. Other synced folders also work. Anyone with the folder and pairing code can read or publish reports. All recorded Codex sessions, including earlier activity, share timestamps, pseudonymous IDs, token counts and estimated costs. No messages or sign-in credentials are shared. The pairing code stays in local preferences. Turning sharing off leaves previous reports in the folder."
         )
         notice.setWordWrap(True)
         layout.addWidget(notice)
         enabled = QCheckBox("Share this profile’s session usage")
-        enabled.setChecked(bool(existing))
+        enabled.setChecked(True)
         layout.addWidget(enabled)
         name = QLineEdit(existing.get("name", ""))
         name.setPlaceholderText("Device or profile label, e.g. Sam’s Mac")
@@ -204,77 +394,8 @@ class Sources(QDialog):
                 )
             else:
                 self.sharing = None
-            self.share_button.setText(
-                "Shared sessions · on"
-                if self.sharing
-                else "Share sessions with another device…"
-            )
             dialog.accept()
 
         actions.accepted.connect(accept)
         layout.addWidget(actions)
-        dialog.exec()
-
-    def choose_cli(self):
-        value, _ = QFileDialog.getOpenFileName(
-            self, "Select the trusted Codex executable"
-        )
-        if value:
-            self.cli.setText(value)
-
-    def choose(self, path):
-        value = QFileDialog.getExistingDirectory(
-            self,
-            "Select a Codex sessions folder",
-            path,
-            QFileDialog.ShowDirsOnly | QFileDialog.DontResolveSymlinks,
-        )
-        if value:
-            try:
-                value = folder_path(value)
-                if Path(value) not in [Path(x) for x in self.paths()]:
-                    self.folders.addItem(value)
-            except ValueError as exc:
-                QMessageBox.warning(self, "Codex sources", str(exc))
-
-    def paths(self):
-        return [self.folders.item(i).text() for i in range(self.folders.count())]
-
-    def wsl(self):
-        names = wsl_names()
-        if not names:
-            QMessageBox.information(
-                self, "WSL", "No registered WSL distributions found."
-            )
-            return
-        name, ok = QInputDialog.getItem(
-            self,
-            "WSL sessions",
-            "Opening a distribution can start WSL. Choose your home folder, then .codex → sessions.",
-            names,
-            0,
-            False,
-        )
-        if ok:
-            self.choose(f"//wsl.localhost/{name}/home")
-
-    def save(self):
-        cli = self.cli.text().strip()
-        if cli and (
-            not Path(cli).is_absolute()
-            or Path(cli).name.lower() not in ("codex", "codex.exe")
-            or not Path(cli).is_file()
-        ):
-            QMessageBox.warning(
-                self,
-                "Codex sources",
-                "Choose the native codex or codex.exe file, or leave the field blank.",
-            )
-            return
-        self.options = {
-            "sharing": self.sharing,
-            "cli": cli,
-            "account": self.account.isChecked(),
-            "folders": self.paths(),
-        }
-        self.accept()
+        return bool(dialog.exec())

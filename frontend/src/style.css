@@ -618,3 +618,83 @@ input[type="number"] {
     display: none;
   }
 }
+
+.tc-sync h2 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+}
+.tc-sync h3 {
+  margin: 0;
+  font-size: 16px;
+}
+.tc-sync p {
+  line-height: 1.55;
+  max-width: 84ch;
+  color: #535d7a;
+}
+.tc-sync .line {
+  flex-wrap: wrap;
+  gap: 12px;
+  justify-content: space-between;
+}
+.tc-sync button {
+  gap: 7px;
+}
+.tc-sync :is(button, input, strong, small, h3) {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.tc-sync button:disabled {
+  opacity: 0.55;
+}
+.tc-setup {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  background: #f6f5ff;
+  border: 1px solid #e3deff;
+  border-radius: 14px;
+  padding: 20px;
+  margin-top: 16px;
+}
+.tc-setup label {
+  display: grid;
+  gap: 8px;
+  color: #413876;
+  font-weight: 600;
+}
+.tc-setup input:not([type="checkbox"]) {
+  width: 100%;
+  min-width: 0;
+  flex: 1;
+}
+.tc-sync .tc-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0;
+}
+.tc-pair {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid #e1e6f4;
+}
+.tc-code {
+  display: block;
+  background: #eeebff;
+  border-radius: 10px;
+  font-size: 18px;
+  padding: 15px;
+  margin: 10px 0 16px;
+  color: #4735af;
+}
+.tc-sync [role="alert"] {
+  color: #963429;
+}
+.tc-sync summary {
+  color: #5741bf;
+  cursor: pointer;
+  font-weight: 600;
+}

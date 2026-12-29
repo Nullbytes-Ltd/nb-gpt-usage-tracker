@@ -28,6 +28,13 @@ import { localDay, bucket, group, sum, tokens, type Row } from "./stats";
 
 import { sessionStats, type Report, type SharedEvent } from "./stats";
 
+import {
+  SyncPanel,
+  Quality,
+  type SyncStatus,
+  type Conflict,
+  type Diagnostics,
+} from "./SyncPanel";
 import { InsightsPanel, Countdown } from "./InsightsPanel";
 import {
   mergeRows,
@@ -48,12 +55,16 @@ type Budget = {
 type Data = {
   activity?: Activity[];
   history?: WindowSample[];
-  diagnostics?: { skipped: number; malformed: number };
+  diagnostics?: Diagnostics;
+  timezone?: string;
   cursor?: string;
   incremental?: boolean;
   scope?: "device" | "tracker" | "demo";
   reports?: {
     state: string;
+    sync?: SyncStatus;
+    conflicts?: Conflict[];
+    price_conflicts?: number;
     name: string;
     local: SharedEvent[];
     peers: Report[];
@@ -61,6 +72,7 @@ type Data = {
   account?: {
     state: string;
     method?: string;
+    profile?: string;
     plan?: string;
     observed?: string;
     lifetime?: number | null;
@@ -153,16 +165,20 @@ const headline = (n: number | null) =>
     ? (n / 1e9).toLocaleString("en-US", { style: "currency", currency: "USD" })
     : usd(n);
 function GlobalUsage({
+  token,
+  refresh,
   data,
   weekly,
 }: {
+  token: string;
+  refresh: () => Promise<void>;
   data: Data;
   weekly: Data["limits"][number] | undefined;
 }) {
   const [selected, select] = useState("");
   const [period, range] = useState("Today");
   const { reports, account, now } = data;
-  const today = localDay(now);
+  const today = localDay(now, data.timezone);
   const devices: Report[] = reports
     ? [
         {
@@ -186,7 +202,7 @@ function GlobalUsage({
         (r) =>
           Date.parse(r[2]) <= Date.parse(now) &&
           (period === "All recorded" ||
-            localDay(r[2]) >= bucket(today, period)),
+            localDay(r[2], data.timezone) >= bucket(today, period)),
       ),
     }));
   const stats = sessionStats(active.flatMap((d) => d.rows));
@@ -209,7 +225,10 @@ function GlobalUsage({
         <h2>Account totals</h2>
         <div className="accountFacts">
           <div>
-            <small>Lifetime tokens · reported</small>
+            <small>
+              Lifetime tokens · reported{" "}
+              {account?.profile && " · " + account.profile}
+            </small>
             <strong>{fmt(account?.lifetime ?? null)}</strong>
           </div>
           <div>
@@ -244,6 +263,44 @@ function GlobalUsage({
           </details>
         )}
       </section>
+      {reports?.sync && (
+        <SyncPanel
+          status={reports.sync}
+          token={token}
+          refresh={refresh}
+          folder={
+            reports.state.includes("Sharing") ||
+            reports.state.includes("Folder")
+          }
+        />
+      )}
+      {!!reports?.conflicts?.length && (
+        <section>
+          <h2>Conflicting measurements</h2>
+          <p>
+            {reports.conflicts.length} event IDs excluded from combined totals
+            across all dates. Personal ledgers are unchanged.
+          </p>
+          <Table
+            heads={["Event", "Device", "Local time", "Input", "Output"]}
+            rows={reports.conflicts.flatMap((c) =>
+              c.versions.map((v) => [
+                c.id.slice(0, 12),
+                v.name,
+                clock(v.at),
+                fmt(v.input),
+                fmt(v.output),
+              ]),
+            )}
+          />
+        </section>
+      )}
+      {!!reports?.price_conflicts && (
+        <p role="alert">
+          {reports.price_conflicts} pricing disagreements across all dates.
+          Tokens count once and the conflicting estimates are omitted.
+        </p>
+      )}
       {!reports ? (
         <section>
           Open the built-in desktop tracker to compare linked devices.
@@ -257,9 +314,9 @@ function GlobalUsage({
             </div>
             {reports.state === "Off" ? (
               <p>
-                To add a device, open Codex account &amp; sources → Share
-                sessions with another device. Choose the same private synced
-                folder and pairing code on both computers.
+                {reports.sync
+                  ? "Create an invitation above or join a device."
+                  : "Choose Sharing & sync in the cat menu to connect via Google Drive or Token Cat Sync."}
               </p>
             ) : (
               <p>
@@ -326,9 +383,10 @@ function GlobalUsage({
               })}
             />
             <p>
-              Times use this device’s local clock. Repeated event IDs count
-              once, preferring local records. Reports show measured Codex events
-              only. Labels identify profiles, not verified people.
+              Dates use {data.timezone || "this device’s timezone"}. Timestamps
+              display locally. Identical event IDs count once, preferring local
+              records. Reports show measured Codex events only. Labels identify
+              profiles, not verified people.
             </p>
           </section>
           <section>
@@ -396,15 +454,17 @@ function Trend({
   days,
   rows,
   period,
+  zone,
 }: {
   days: string[];
+  zone?: string;
   rows: Row[];
   period: string;
 }) {
   const series = days.map((day) => {
     const a = rows.filter(
       (r) =>
-        bucket(localDay(r.at), period) === day &&
+        bucket(localDay(r.at, zone), period) === day &&
         r.quality === "measured" &&
         r.input !== null &&
         r.output !== null,
@@ -429,7 +489,7 @@ function Trend({
           Output
         </small>
       </div>
-      <p>Measured tokens · {period.toLowerCase()}</p>
+      <p>Measured input and output · {period.toLowerCase()}</p>
       <div className="plot">
         {[0, 1, 2, 3, 4].map((j) => (
           <div className="grid" key={j} style={{ bottom: j * 25 + "%" }}>
@@ -510,7 +570,9 @@ function App() {
   const seq = useRef(0);
   const pending = useRef(false);
   const [data, set] = useState<Data | undefined>(sample),
-    [page, go] = useState(0),
+    [page, go] = useState(
+      new URLSearchParams(location.search).get("global") === "1" ? 7 : 0,
+    ),
     [period, periodSet] = useState("Daily"),
     [project, filter] = useState(""),
     [q, search] = useState(""),
@@ -638,7 +700,7 @@ function App() {
   const { events, budgets, charges, limits, now, demo, account } = data;
   const activity = account?.daily ?? [];
   const peak = Math.max(1, ...activity.map((d) => d.tokens));
-  const today = localDay(now);
+  const today = localDay(now, data.timezone);
   const endDay = page === 4 ? now.slice(0, 10) : today;
   const device = data.scope === "device";
   const weekly = limits.find(
@@ -657,9 +719,12 @@ function App() {
   const rows = events.filter(
     (r) =>
       Date.parse(r.at) <= Date.parse(now) &&
-      inScope(r.project, page === 4 ? r.at.slice(0, 10) : localDay(r.at)),
+      inScope(
+        r.project,
+        page === 4 ? r.at.slice(0, 10) : localDay(r.at, data.timezone),
+      ),
   );
-  const todayRows = rows.filter((r) => localDay(r.at) === today);
+  const todayRows = rows.filter((r) => localDay(r.at, data.timezone) === today);
   const costs = charges.filter(
     (c) =>
       (!project || c.project === project) &&
@@ -751,6 +816,7 @@ function App() {
         "Model",
         "Effort",
         "Duration",
+        "Quality",
         "Tokens",
         "Input",
         "Cached",
@@ -772,6 +838,7 @@ function App() {
         r.effort,
         r.duration_ms === null ? null : fmt(r.duration_ms) + " ms",
         r.quality,
+        fmt(tokens([r], r.quality)),
         fmt(r.input),
         fmt(r.cached),
         fmt(r.output),
@@ -812,7 +879,7 @@ function App() {
           );
         })}
         <footer>
-          <small>Token Cat</small>v0.4.0
+          <small>Token Cat</small>v0.5.0
         </footer>
       </aside>
       <main>
@@ -887,25 +954,47 @@ function App() {
         {(page < 5 || page === 8) && (
           <p className="range">
             <CalendarDays size={15} />
-            {days[0]} — {endDay} · {page === 4 ? "UTC" : "local time"} ·{" "}
+            {days[0]} — {endDay} ·{" "}
+            {page === 4 ? "UTC" : data.timezone || "local time"} ·{" "}
             {device ? "This device" : demo ? "Demo" : "This tracker"} · —
             unavailable · totals use known values only
           </p>
         )}
         {page === 8 && (
-          <InsightsPanel
-            rows={rows}
-            activity={(data.activity ?? []).filter(
-              (a) => !project || a.project === project,
+          <>
+            {data.diagnostics && (
+              <Quality
+                d={data.diagnostics}
+                events={events}
+                enabled={device && !demo}
+                token={token}
+                refresh={() => load(false)}
+                historyStatus={data.collectors?.History}
+              />
             )}
-            history={data.history ?? []}
-            limits={limits}
-            now={now}
-            start={days[0]}
-            diagnostics={data.diagnostics}
+            <InsightsPanel
+              zone={data.timezone}
+              profile={account?.profile}
+              rows={rows}
+              activity={(data.activity ?? []).filter(
+                (a) => !project || a.project === project,
+              )}
+              history={data.history ?? []}
+              limits={limits}
+              now={now}
+              start={days[0]}
+              diagnostics={data.diagnostics}
+            />
+          </>
+        )}
+        {page === 7 && (
+          <GlobalUsage
+            token={token}
+            refresh={() => load(false)}
+            data={data}
+            weekly={weekly}
           />
         )}
-        {page === 7 && <GlobalUsage data={data} weekly={weekly} />}
         {page === 0 && (
           <>
             <section className="account">
@@ -916,7 +1005,8 @@ function App() {
                   </small>
                   <strong>{fmt(tokens(todayRows))}</strong>
                   <small>
-                    Since local midnight{project ? " · selected project" : ""}
+                    Since {data.timezone || "local"} midnight
+                    {project ? " · selected project" : ""}
                   </small>
                 </div>
                 <div>
@@ -936,8 +1026,9 @@ function App() {
                 </div>
               </div>
               <button className="link" onClick={() => navigate(8)}>
-                Usage insights · {coverage(rows).priced} of {measured.length}{" "}
-                measured records priced <ArrowRight size={14} />
+                Usage insights · {coverage(rows).priced} of{" "}
+                {coverage(rows).measured} measured records priced{" "}
+                <ArrowRight size={14} />
               </button>
               {device && (
                 <p>
@@ -974,7 +1065,7 @@ function App() {
               ))}
             </div>
             <div className="charts">
-              <Trend {...{ rows, days, period }} />
+              <Trend zone={data.timezone} {...{ rows, days, period }} />
               <Mix rows={rows} />
             </div>
             <section>
@@ -1125,8 +1216,8 @@ function App() {
           <section>
             <h2>Agent budgets</h2>
             <p>
-              All projects · current UTC calendar period · complete measured
-              records only. Alerts update on refresh.
+              All projects · current {data.timezone || "UTC"} calendar period ·
+              measured records only. Alerts update on refresh.
             </p>
             <Table
               heads={[
@@ -1234,7 +1325,10 @@ function App() {
                         <strong>{account.plan ?? "Unavailable"}</strong>
                       </div>
                       <div>
-                        <small>Lifetime tokens · reported</small>
+                        <small>
+                          Lifetime tokens · reported{" "}
+                          {account?.profile && " · " + account.profile}
+                        </small>
                         <strong>{fmt(account.lifetime ?? null)}</strong>
                       </div>
                     </div>

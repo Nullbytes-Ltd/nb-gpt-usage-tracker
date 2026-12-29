@@ -1,6 +1,7 @@
 """Read-only, short-lived Codex stdio client. No login, token or thread requests."""
 
 import json
+import hmac
 import os
 from pathlib import Path
 import queue
@@ -48,7 +49,7 @@ def find_cli():
     raise FileNotFoundError("Codex CLI unavailable")
 
 
-def normalize(account, limits, usage):
+def normalize(account, limits, usage, salt=None):
     now = datetime.now(UTC)
     value = account.get("account")
     if not value:
@@ -95,6 +96,12 @@ def normalize(account, limits, usage):
         "daily": [],
     }
 
+    identity = value.get("accountId") or value.get("email") or account.get("userId")
+    if salt and isinstance(identity, str) and identity.strip():
+        state["profile"] = hmac.digest(
+            salt, identity.strip().casefold().encode(), "sha256"
+        ).hex()[:12]
+
     def count(n):
         return n if type(n) is int and 0 <= n <= 9007199254740991 else None
 
@@ -138,7 +145,7 @@ def normalize(account, limits, usage):
     return state
 
 
-def read_account(stop, executable=""):
+def read_account(stop, executable="", salt=None):
     cli = executable or find_cli()
     if not Path(cli).is_absolute() or (
         sys.platform == "win32" and Path(cli).suffix.lower() != ".exe"
@@ -207,7 +214,7 @@ def read_account(stop, executable=""):
                 "clientInfo": {
                     "name": "token_cat",
                     "title": "Token Cat",
-                    "version": "0.4.0",
+                    "version": "0.5.0",
                 }
             },
         )
@@ -217,7 +224,7 @@ def read_account(stop, executable=""):
             return normalize(account, {}, {})
         limits = rpc(3, "account/rateLimits/read", {})
         usage = rpc(4, "account/usage/read", {})
-        return normalize(account, limits, usage)
+        return normalize(account, limits, usage, salt)
     finally:
         try:
             proc.stdin.close()

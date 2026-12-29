@@ -54,7 +54,9 @@ export function pressure(r: Row) {
 }
 export function coverage(rows: Row[]) {
   const complete = rows.filter(
-    (r) => r.quality === "measured" && r.input !== null && r.output !== null,
+    (r) =>
+      r.quality === "measured" &&
+      ((r.input !== null && r.output !== null) || r.reported_total != null),
   );
   const priced = complete.filter((r) => r.estimate !== null);
   return {

@@ -43,14 +43,21 @@ class Event(Context):
     output: Count | None = None
     cached: Count | None = None
     cache_write: Count | None = None
+    reported_total: Count | None = None
     reasoning: Count | None = None
 
     @model_validator(mode="after")
     def consistent(self):
         if (self.quality == "unavailable") != (
-            self.input is None and self.output is None
+            self.input is None and self.output is None and self.reported_total is None
         ):
             raise ValueError("Specify token quality consistent with counts")
+        if self.reported_total is not None:
+            if self.reported_total < (self.input or 0) + (self.output or 0) or (
+                None not in (self.input, self.output)
+                and self.reported_total != self.input + self.output
+            ):
+                raise ValueError("Invalid reported total")
         for part, total in [(self.cached, self.input), (self.reasoning, self.output)]:
             if part is not None and (total is None or part > total):
                 raise ValueError("Invalid token subset")
@@ -58,6 +65,8 @@ class Event(Context):
 
     def snapshot(self):
         row = self.model_dump(mode="json")
+        if self.reported_total is None:
+            row.pop("reported_total")
         row.update(at=self.at.astimezone(UTC).isoformat(), estimate=None, version=None)
         for p in sorted(prices, key=lambda x: x["from"], reverse=True):
             if (
@@ -133,7 +142,10 @@ class OpenAI(Context):
             cached=a and a.cached_tokens,
             cache_write=a and a.cache_write_tokens,
             reasoning=b and b.reasoning_tokens,
-            quality="unavailable" if i is None and o is None else "measured",
+            reported_total=u.total_tokens if None in (i, o) else None,
+            quality="unavailable"
+            if i is None and o is None and u.total_tokens is None
+            else "measured",
         )
 
 

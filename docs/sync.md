@@ -1,0 +1,48 @@
+# Token Cat Sync · private relay setup
+
+Choose **Sharing & sync…** in the Windows tray or macOS menu bar. Google Drive is the recommended first-run option. It uses your existing storage allowance and requires no AWS resources. **Just this computer** disables both transports. Use **Token Cat Sync** if you prefer a relay. Both laptops must use the same method.
+
+## Host an AWS relay once
+
+One person operates the relay. The other person only needs Token Cat and an invitation. The included template is intended for a private deployment. No shared public relay is included.
+
+1. Choose **Token Cat Sync → Open Global usage → Link a device**. Expand **Setting up a new AWS relay?** and click **Generate a creation key**. Save the private creation key securely. It lets its holder create new links and incur usage charges. Copy only **CreationKeyHash** into AWS. Leave the setup tab open.
+2. Get `Token-Cat-Sync-AWS.yaml` from the CI artifact, or run `python relay/build_template.py Token-Cat-Sync-AWS.yaml` from the repository. The generated file embeds the Lambda code. The source template in the relay folder is incomplete on its own.
+3. In the [AWS CloudFormation console](https://console.aws.amazon.com/cloudformation), choose your region, then **Create stack → With new resources → Choose an existing template → Upload a template file**. Upload the generated YAML. [AWS instructions](https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/cfn-console-create-stack.html)
+4. Name the stack `token-cat-sync`. Paste **CreationKeyHash** into the matching parameter. Review the resources and acknowledge IAM role creation and the serverless transform if prompted. The stack creates an HTTP API, one Lambda function, an execution role, a DynamoDB table and seven-day log retention. Use a deployment identity with permission to provision these resources. No AWS credentials go into Token Cat.
+5. After **CREATE_COMPLETE**, copy **Outputs → RelayUrl**. In the setup tab enter the URL without /v1, the private creation key if needed, and a device label. Only use a relay you control or trust. The creation key is sent to that relay over HTTPS. No domain registration, permanent server or public access to your laptop is required.
+6. Set a billing alert in [AWS Budgets](https://console.aws.amazon.com/billing/home#/budgets). A $2 monthly alert is reasonable for an initial two-laptop trial. Alerts and API throttles are not spending caps. Monitor API Gateway request counts, Lambda errors and DynamoDB consumption.
+
+### Monthly estimate in US East (N. Virginia)
+
+Two devices checking one link every 30 seconds for 30 days make approximately 172,800 polls. Representative list-price calculation before tax and credits, assuming 256 MB Lambda memory and 100 ms average execution time:
+
+| Item | Approximate cost |
+|---|---:|
+| [API Gateway HTTP API](https://aws.amazon.com/api-gateway/pricing/) at $1 per million requests | $0.173 |
+| [Lambda](https://aws.amazon.com/lambda/pricing/) requests and compute | $0.107 |
+| [DynamoDB](https://aws.amazon.com/dynamodb/pricing/) one strongly consistent 4 KB read per poll | $0.022 |
+| Idle polling subtotal | $0.302 |
+
+Allow roughly **$0.30–$1/month** for a lightly used pair. This is a planning estimate. Size-dependent reads, conditional writes, retries, queued reports, logs, transfer, S3 template storage, additional pairs, regional prices and unwanted requests can raise the bill. A full mailbox consumes more read units. Eligible free usage can reduce it. A private relay has a public HTTPS endpoint. Unauthenticated requests also incur charges. Keep the creation key private.
+
+## Connect the laptops
+
+1. The host chooses **Create invitation** and privately sends the invitation to the other person. Paste it in Token Cat, rather than opening it as a website. Do not put it in a shared folder or issue. Invitations expire in ten minutes and work once.
+2. On the other laptop choose **Sharing & sync… → Token Cat Sync → Open Global usage → Join with invitation**. Enter a different device label. Check the displayed relay address before requesting pairing.
+3. Each side independently chooses whether to include history. The default cutoff is when that device starts pairing. Compare all words and digits over a separate trusted channel. Approve on both screens only if they match. Cancel on any mismatch.
+4. Keep both apps running while the first batches arrive. Look for **Linked**, last relay check, pending batches, report update times and any warnings. Existing folder history is sent only if each device opts in to share its own earlier records. A device does not forward peer reports.
+5. Under **Global usage** select a device or **All linked devices**. Choose the same reporting timezone on both devices under **Codex account & sources…** for comparable date boundaries. Each device has its own personal widget and ledger.
+
+## Privacy and recovery
+
+- Each pair has independent PyNaCl Box keys. Out-of-band verification binds both public keys and the link ID. Approval, reports and acknowledgements are encrypted and authenticated. A report contains a label, pseudonymous event and session references, event timestamps, token counts and available API-equivalent estimates. Prompts, replies, paths, account credentials and complete ledgers stay off the relay. The relay sees public keys, link IDs, network and timing metadata, ciphertext sizes and sequence numbers. Device labels are self-chosen. This design has not undergone independent security review.
+- The private link configuration is encrypted locally with a key protected by Windows DPAPI or macOS Keychain. The local sync cache includes readable usage records, like the personal ledger. Protect the OS account and local backups. Never share sync.db, sync.vault, sources.json or the tracker data directory.
+- The relay holds at most four batches per direction with up to 128 events per batch. Acknowledged batches are removed. A packet expires after seven days and an open link after 90 days without activity. Access expiry is checked on requests. Expired packets are pruned on contact. [DynamoDB TTL](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/TTL.html) may take additional days to physically remove expired link items. The sender retains unacknowledged batches locally and retries after reconnect. Longer backlogs require both devices to reconnect. Polling is periodic, so figures can lag.
+- The combined view counts matching IDs once. Conflicting counts are excluded and shown with both versions. If only estimates disagree, tokens count once and pricing remains unknown. Personal history never changes because a peer sent different data.
+- **Disconnect** deletes local peer rows and drops that link’s private key. Wait for removal to complete online before changing modes or quitting. An offline removal retries when Sync runs again. The relay deletes the mailbox and the other app clears the link on contact. Previous copies and backups cannot be recalled. To rotate keys, disconnect and pair again. Switching modes alone pauses sharing and keeps settings. On resume, activity from the pause can be sent.
+- If the creation key leaks, update the CloudFormation parameter with a newly generated hash. This disables the old key for new links. Disconnect and re-pair affected devices separately. For teardown, disconnect devices and delete the stack. This deletes the relay table. Check for retained resources and uploaded template files. Your personal usage.db remains on each device.
+
+## Alternative self-hosting
+
+A Linux host with Python 3.13 can run the same protocol with SQLite. Install the root requirements, provide a private writable directory for RELAY_DB and set RELAY_CREATE_KEY to a random secret of at least 32 characters through a service secret store. Run `python -m uvicorn relay.server:factory --factory --host 127.0.0.1 --port 8088 --no-access-log` from the repository root. Expose only POST /v1 through a trusted HTTPS reverse proxy on port 443. Limit requests to 42 KB, throttle traffic and disable request body and authorization logging. Keep the tracker itself on loopback. The default local relay limit is 32 pairs. Use a dedicated hostname with a valid certificate and no path prefix.

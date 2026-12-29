@@ -1,9 +1,9 @@
 name: Desktop
 on:
   push:
-    paths: ['desktop/**', 'tracker/**', 'frontend/**', 'requirements.txt', '.github/workflows/desktop.yml']
+    paths: ['desktop/**', 'relay/**', 'tracker/**', 'frontend/**', 'requirements.txt', '.github/workflows/desktop.yml']
   pull_request:
-    paths: ['desktop/**', 'tracker/**', 'frontend/**', 'requirements.txt', '.github/workflows/desktop.yml']
+    paths: ['desktop/**', 'relay/**', 'tracker/**', 'frontend/**', 'requirements.txt', '.github/workflows/desktop.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -32,7 +32,7 @@ jobs:
         with:
           python-version: '3.13'
       - run: python -m pip install -r desktop/requirements.txt -r requirements-dev.txt
-      - run: python -m pytest tests/test_insights.py
+      - run: python -m pytest tests/test_insights.py tests/test_sync.py tests/test_accounting.py
       - run: python -m unittest discover -s desktop
       - run: python desktop/check_connection.py
         timeout-minutes: 4
@@ -56,7 +56,7 @@ jobs:
           $app = Start-Process -FilePath "$PWD/dist/token-cat/Token Cat.exe" -ArgumentList '--smoke' -WindowStyle Hidden -Wait -PassThru
           if ($app.ExitCode -ne 0) { throw 'Packaged app failed' }
           Copy-Item desktop/licenses dist/token-cat/licenses -Recurse
-          Copy-Item LICENSE,desktop/README.md,docs/live.md dist/token-cat
+          Copy-Item LICENSE,desktop/README.md,docs/live.md,docs/sync.md dist/token-cat
       - run: python desktop/check_update.py
         timeout-minutes: 5
         env:

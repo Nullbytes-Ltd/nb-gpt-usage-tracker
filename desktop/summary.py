@@ -67,6 +67,10 @@ def countdown(reset, now=None):
 
 def summary(data, zone=None):
     now = datetime.fromisoformat(data["now"]).astimezone(UTC)
+    if zone is None and data.get("timezone"):
+        from zoneinfo import ZoneInfo
+
+        zone = ZoneInfo(data["timezone"])
     local = now.astimezone(zone)
     day = local.date()
     rows = [
@@ -75,12 +79,18 @@ def summary(data, zone=None):
         if (at := datetime.fromisoformat(r["at"])) <= now
         and at.astimezone(zone).date() == day
     ]
-    complete = [r for r in rows if None not in (r["input"], r["output"])]
+
+    def amount(r):
+        return (
+            r["input"] + r["output"]
+            if None not in (r["input"], r["output"])
+            else r.get("reported_total")
+        )
+
+    complete = [r for r in rows if amount(r) is not None]
     measured = [r for r in complete if r["quality"] == "measured"]
-    tokens = total(r["input"] + r["output"] for r in measured)
-    estimates = total(
-        r["input"] + r["output"] for r in complete if r["quality"] == "estimated"
-    )
+    tokens = total(amount(r) for r in measured)
+    estimates = total(amount(r) for r in complete if r["quality"] == "estimated")
     runs = len({(r["project"], r["agent"], r["execution"]) for r in rows})
     charges = [
         c["usd_nanos"] for c in data["charges"] if c["day"] == now.date().isoformat()
@@ -108,12 +118,12 @@ def summary(data, zone=None):
                 allowance = limit
     bars = [0] * 30
     for r in data["events"]:
-        if r["quality"] != "measured" or None in (r["input"], r["output"]):
+        if r["quality"] != "measured" or amount(r) is None:
             continue
         at = datetime.fromisoformat(r["at"])
         minute = int(now.timestamp() // 60 - at.timestamp() // 60)
         if 0 <= minute < 30 and at <= now:
-            bars[29 - minute] += r["input"] + r["output"]
+            bars[29 - minute] += amount(r)
     values = [
         ("Measured · local sources", count(tokens)),
         ("Estimated tokens", count(estimates)),
@@ -146,7 +156,8 @@ def summary(data, zone=None):
         coverage=coverage,
         alerts=alerts,
         windows=windows,
-        stamp=local.strftime("%d %b · %H:%M local"),
+        zone=data.get("timezone") or "local",
+        stamp=local.strftime("%d %b · %H:%M ") + (data.get("timezone") or "local"),
         day=day.isoformat(),
         device=data.get("scope") == "device",
         demo=data["demo"],

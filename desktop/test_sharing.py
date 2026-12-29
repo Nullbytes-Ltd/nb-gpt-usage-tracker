@@ -98,3 +98,19 @@ class Sharing(unittest.TestCase):
         self.pc.close()
         self.pc.exchange([event("new")])
         self.assertEqual(self.pc.last, [])
+
+    def test_large_incremental_snapshot(self):
+        rows = [event(str(i)) for i in range(50001)]
+        self.pc.exchange(rows)
+        parts = list(self.pc.folder.glob("*.part-*"))
+        self.assertTrue(parts)
+        before = {p: p.read_bytes() for p in parts}
+        self.mac.result = self.mac.exchange([])
+        self.assertEqual(len(self.mac.result["peers"][0]["rows"]), 50001)
+        self.pc.exchange([dict(event("next"), at="2026-12-29T11:00:00Z")] + rows)
+        self.assertTrue(all(p.read_bytes() == blob for p, blob in before.items()))
+        self.assertEqual(len(self.mac.exchange([])["peers"][0]["rows"]), 50002)
+        parts[0].write_bytes(b"partial")
+        result = self.mac.exchange([])
+        self.assertEqual(result["state"], "Some reports skipped")
+        self.assertEqual(len(result["peers"][0]["rows"]), 50001)

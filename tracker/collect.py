@@ -51,6 +51,18 @@ class Cursor:
     skipped: int = 0
     malformed: int = 0
     anchor: str = ""
+    parts: dict | None = None
+    sequence: str = ""
+    last_turn: str = ""
+    last_at: str = ""
+    last_good: str = ""
+    repeats: int = 0
+    resets: int = 0
+    regressions: int = 0
+    inconsistent: int = 0
+    gaps: int = 0
+    inherited: int = 0
+    last_issue: str = ""
 
     def activity(self, r):
         if not self.session:
@@ -102,6 +114,8 @@ class Cursor:
             self.background = isinstance(source, dict) and "subagent" in source
             self.turn = ""
             self.previous = 0
+            self.parts = None
+            self.last_turn = self.last_at = self.sequence = ""
             self.project = "Codex"
             self.model = self.effort = self.window = None
             self.session = alias(p["id"])
@@ -150,22 +164,97 @@ class Cursor:
             self.window = (
                 window if type(window) == int and 0 < window <= 10**11 else None
             )
-            total = (info.get("total_token_usage") or {}).get("total_tokens")
+            cumulative = info.get("total_token_usage") or {}
+            total = cumulative.get("total_tokens")
             last = info.get("last_token_usage") or {}
-            if type(total) != int or total <= self.previous:
+            if total is None:
                 return
+            if type(total) != int or total < 0:
+                raise ValueError()
+            at = datetime.fromisoformat(r["timestamp"])
+            if not at.tzinfo:
+                raise ValueError()
+            instant = at.astimezone(UTC).isoformat()
+            if total == self.previous:
+                self.repeats += 1
+                return
+            keys = (
+                "input_tokens",
+                "output_tokens",
+                "cached_input_tokens",
+                "reasoning_output_tokens",
+                "cache_write_input_tokens",
+            )
+            parts = {k: cumulative[k] for k in keys if type(cumulative.get(k)) is int}
+            if total < self.previous:
+                # A fresh turn with a complete first reading or an explicit zero
+                # is evidence of a new sequence. Never count an arbitrary drop.
+                self.last_issue = instant
+                if not (
+                    self.session
+                    and self.turn
+                    and self.last_at
+                    and at > datetime.fromisoformat(self.last_at)
+                    and (
+                        total == 0
+                        or (
+                            self.last_turn
+                            and self.turn != self.last_turn
+                            and last.get("total_tokens") == total
+                            and all(
+                                k in parts and parts[k] == last.get(k) for k in keys[:2]
+                            )
+                        )
+                    )
+                ):
+                    self.regressions += 1
+                    self.skipped += 1
+                    return
+                self.sequence = alias(self.turn + "|" + instant)
+                self.resets += 1
+                self.previous = 0
+                self.parts = None
             change = total - self.previous
+            previous = self.parts if self.previous else dict.fromkeys(keys, 0)
+            first = self.previous == 0
+            self.parts = parts
             self.previous = total
-            # Forks and restored sessions may start with inherited cumulative totals.
+            self.last_at = instant
+            self.last_turn = self.turn
+            if total == 0:
+                return
             if not self.session or not self.turn or last.get("total_tokens") != change:
                 self.skipped += 1
+                self.last_issue = instant
+                if first:
+                    self.inherited += 1
+                else:
+                    self.gaps += 1
                 return
-            if last["input_tokens"] + last["output_tokens"] != change:
+            if (
+                last["input_tokens"] + last["output_tokens"] != change
+                or (
+                    "input_tokens" in parts
+                    and "output_tokens" in parts
+                    and parts["input_tokens"] + parts["output_tokens"] != total
+                )
+                or (
+                    previous is not None
+                    and any(
+                        parts[k] - previous[k] != last[k]
+                        for k in keys
+                        if k in parts and k in previous and last.get(k) is not None
+                    )
+                )
+            ):
+                self.inconsistent += 1
                 self.skipped += 1
+                self.last_issue = instant
                 return
-            yield Event(
+            item = Event(
                 source="Codex local",
-                id=f"{self.session}-{total}",
+                id=f"{self.session}-{total}"
+                + ("-" + self.sequence if self.sequence else ""),
                 project=self.project,
                 agent="Codex review" if self.model == "codex-auto-review" else "Codex",
                 execution=self.turn,
@@ -180,6 +269,8 @@ class Cursor:
                 cache_write=last.get("cache_write_input_tokens"),
                 reasoning=last.get("reasoning_output_tokens"),
             )
+            self.last_good = instant
+            yield item
 
 
 class LocalLogs:
@@ -197,7 +288,7 @@ class LocalLogs:
         f.seek(max(0, pos - 256))
         return hashlib.sha256(head + f.read(min(256, pos))).hexdigest()
 
-    def scan(self, ingest, limit, stop=None, origin=None, activity=None):
+    def scan(self, ingest, limit, stop=None, origin=None, activity=None, *, full=False):
         if not self.root.is_dir():
             raise FileNotFoundError
         for file in self.root.rglob("rollout-*.jsonl"):
@@ -208,7 +299,7 @@ class LocalLogs:
             ):
                 continue
             stat = file.stat()
-            if stat.st_mtime < time() - 7 * 86400:
+            if not full and stat.st_mtime < time() - 7 * 86400:
                 continue
             key = alias(os.path.normcase(str(file.resolve())))
             prior = self.files.get(file)
@@ -352,13 +443,7 @@ def start(
     root = os.getenv("NB_CODEX_SESSIONS") if sessions is None else sessions
     guard = threading.RLock()
 
-    def serialized(fn):
-        def write(*args):
-            with guard:
-                if not stop.is_set():
-                    fn(*args)
-
-        return write
+    monitors = []
 
     def monitor(name, path, wsl=False):
         logs = LocalLogs(path, checkpoints, batch)
@@ -371,6 +456,7 @@ def start(
             with guard:
                 logs.scan(ingest, limit, stop, remember, activity)
 
+        monitors.append((logs, remember))
         repeat(name, 5, scan)
 
     if root:
@@ -400,9 +486,51 @@ def start(
 
         repeat("OpenAI billing", 3600, sync)
 
+    importing = threading.Lock()
+
+    def backfill(archives=False):
+        if not monitors or not importing.acquire(blocking=False):
+            return False
+        status["History"] = "Running"
+
+        def run():
+            failures = 0
+            try:
+                for logs, remember in monitors:
+                    targets = [logs]
+                    archive = logs.root.parent / "archived_sessions"
+                    if (
+                        archives
+                        and logs.root.name == "sessions"
+                        and archive.is_dir()
+                        and not archive.is_symlink()
+                    ):
+                        targets.append(LocalLogs(archive, checkpoints, batch))
+                    for target in targets:
+                        if stop.is_set():
+                            return
+                        try:
+                            with guard:
+                                target.scan(
+                                    ingest, limit, stop, remember, activity, full=True
+                                )
+                        except Exception:
+                            failures += 1
+                status["History"] = (
+                    f"{failures} sources failed" if failures else "Completed"
+                )
+            finally:
+                importing.release()
+
+        thread = threading.Thread(target=run, daemon=True)
+        threads.append(thread)
+        thread.start()
+        return True
+
     def shutdown():
         stop.set()
         for t in threads:
             t.join(2)
 
+    shutdown.backfill = backfill
     return shutdown

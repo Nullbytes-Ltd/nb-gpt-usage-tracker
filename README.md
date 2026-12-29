@@ -8,7 +8,7 @@ See how many tokens you’ve used on this computer, check your Codex allowance, 
 |:---:|:---:|
 | <img src="docs/screenshots/windows-widget.png" width="300" alt="Windows widget with today’s tokens, a 30-minute chart, costs and account allowance"> | <img src="docs/screenshots/macos-widget.png" width="300" alt="Mac widget showing the pin, hide, Dashboard, refresh and settings controls"> |
 
-*These are real Token Cat v0.3.1 screens with sample data. The setup dialogs below were captured on Windows. The same settings are available on Mac, except for WSL.*
+*Screens use sample data. The setup screens are from v0.5.0 and some dashboard examples show v0.3.1. The setup dialogs below were captured on Windows. The same settings are available on Mac, except for WSL.*
 
 ## Install Token Cat
 
@@ -42,7 +42,13 @@ Continue to [First run](#first-run).
 
 ## First run
 
-Open **Connection…** from the cat menu if the setup window isn’t already open. You can also use **•••** on the widget.
+The Windows ZIP and Mac DMGs run setup on the first launch. In v0.5.0, **Google Drive** is preselected and free with available storage. You can also choose **Token Cat Sync** or **Just this computer**. Select **Read local Codex usage** if you want local tracking. Sharing requires completing setup. A preselected option alone never sends reports.
+
+<img src="docs/screenshots/welcome.png" width="460" alt="First run with Google Drive recommended, Token Cat Sync and local-only choices">
+
+Change methods later in the cat menu under **Sharing & sync…**. Switching pauses the old method and keeps its settings. Disconnect first to revoke a relay link. Existing installations retain their saved choices. Users running v0.4.0 can find folder sharing under **Codex account & sources…**.
+
+To adjust collection separately, open **Connection…** from the cat menu. You can also use **•••** on the widget.
 
 1. Leave **Use built-in tracker on this computer** checked.
 2. Check **Read local Codex session logs every 5 seconds**. Leave the external address and tracker token blank. Keep **View synthetic demo** off for your own activity.
@@ -73,7 +79,7 @@ The allowance bar shows the percentage **left** in the named account window. Hov
 
 **Skip this section for a single computer.** To see another device’s sessions, both people must opt in. Signing in to Codex on two computers doesn’t sync their session histories. Each widget stays personal.
 
-### Prepare a private folder
+### Option 1 · Google Drive or another private synced folder
 
 Use a folder that **syncs between both computers** and appears in File Explorer and Finder. Two unrelated folders with the same name won’t work.
 
@@ -83,7 +89,7 @@ For example, install [Google Drive for desktop](https://support.google.com/drive
 
 ### Pair the devices
 
-On **both computers**, complete [First run](#first-run), then open **Codex account & sources… → Share sessions with another device…**.
+On **both computers**, select **Google Drive → Set up folder…** on first run or in **Sharing & sync…**.
 
 | Step | First computer | Second computer |
 |---|---|---|
@@ -91,15 +97,23 @@ On **both computers**, complete [First run](#first-run), then open **Codex accou
 | 2 | Enter a label such as `Alex · Windows`. | Choose a different label such as `Sam · Mac`. |
 | 3 | Click **Select private synced folder…** and choose the folder you created. | Select the same shared folder in Finder or File Explorer. |
 | 4 | Click **Generate code on first device**. Use **Show pairing code** to copy it privately. | Paste the first computer’s code. Generate the code only once. |
-| 5 | Click **OK**, then **Save** in the parent window. | Click **OK**, then **Save**. |
+| 5 | Click **OK**. | Click **OK**. |
 
-<img src="docs/screenshots/sharing.png" width="490" alt="Shared sessions setup showing a Windows label, a Google Drive folder and the empty pairing code field">
+<img src="docs/screenshots/sharing.png" width="490" alt="Shared sessions setup with label, synced folder and pairing code fields">
+
+### Option 2 · Token Cat Sync
+
+Choose **Sharing & sync… → Token Cat Sync → Open Global usage**. The first person sets up an HTTPS relay once, then selects **Link a device**. The second selects **Join with invitation**. Compare verification words and digits by voice, then approve on both devices.
+
+[Set up the AWS relay, review costs or self-host](docs/sync.md). A relay operator pays hosting costs. Each side can include earlier sessions explicitly. Sharing new usage is the default after pairing. No Google account or AWS credentials are needed on the receiving computer.
 
 ### Check that sharing works
 
 Reopen **Dashboard → Global usage**. Leave both apps running and allow time for the 30-second report check plus cloud sync. Look for both labels under **Linked Codex sessions**. Use the device filter to compare users and **All recorded** to include earlier sessions.
 
 ![Global usage with two example profiles, individual session token counts and estimated API costs](docs/screenshots/global-usage.png)
+
+For Google Drive histories over 50,000 events, use v0.5.0 or later on both devices so both can read the encrypted pages.
 
 **Account totals** come from Codex. **Linked Codex sessions** come from participating profiles. Token Cat counts duplicate events once and keeps the account total separate. Each label is chosen by the user. It identifies a device or profile. [Sharing limits and how to stop sharing](desktop/README.md#global-usage-and-paired-profiles).
 
@@ -120,9 +134,11 @@ Use **Check for updates… → Update and restart** in the cat menu. Token Cat b
 
 Starting with v0.3.0, installed clients verify an Ed25519-signed update manifest. The v0.2.3 updater checks GitHub digests only. Earlier versions require manual installation. Existing data from the original nb-gpt-usage-tracker app stays in its original folder. [Backup locations and manual upgrades](desktop/README.md#data-and-upgrades) · [Telemetry and billing](docs/live.md).
 
-## Usage insights in v0.4.0
+## Usage insights and data quality
 
-Open **Dashboard → Usage insights** in a v0.4.0 build. Choose a project and date range, then select a session to see timed turns, estimated context usage and compactions. Compare automatic reviews and subagents with your main activity. Check **Priced tokens** before interpreting an estimated cost. Missing prices can leave part of the measured usage out of that estimate.
+In v0.5.0, **Dashboard → Usage insights → Data quality** shows counter resets, gaps, duplicate readings and the earliest available activity by source. **Import history** scans older files once. Archived sessions require a separate opt-in. Imported activity can appear in shared reports. To align your calendar across devices, set the same reporting timezone in **Codex account & sources…**. Billing always uses UTC.
+
+Open **Dashboard → Usage insights**. Choose a project and date range, then select a session to see timed turns, estimated context usage and compactions. Compare automatic reviews and subagents with your main activity. Check **Priced tokens** before interpreting an estimated cost. Missing prices can leave part of the measured usage out of that estimate.
 
 Choose an allowance source and reset cycle to see how usage changed. The countdown follows the provider’s reset time. Your widget still counts local sessions and **Global usage** remains the place to compare computers. [How measurements, history and privacy work](docs/live.md#usage-insights).
 

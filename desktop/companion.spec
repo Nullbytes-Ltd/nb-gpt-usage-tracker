@@ -1,5 +1,6 @@
 # -*- mode: python ; coding: utf-8 -*-
 import sys
+from PyInstaller.utils.hooks import collect_data_files
 from pathlib import Path
 art = Path(SPECPATH) / ('cat.icns' if sys.platform == 'darwin' else 'cat.ico')
 
@@ -27,7 +28,7 @@ if not (web / 'index.html').is_file():
     raise SystemExit('Run npm ci and npm run build in frontend first')
 a = Analysis(['companion.py'], pathex=[str(root)],
              binaries=binaries,
-             datas=[(str(web), 'frontend/dist'), (str(root / 'tracker/prices.json'), 'tracker')],
+             datas=collect_data_files("tzdata")+[(str(web), 'frontend/dist'), (str(root / 'tracker/prices.json'), 'tracker')],
              hiddenimports=['uvicorn.loops.asyncio', 'uvicorn.protocols.http.h11_impl',
                             'uvicorn.lifespan.on', 'sqlalchemy.dialects.sqlite'],
              excludes=['PySide6.QtQml','PySide6.QtQuick','tkinter','psycopg'])
@@ -38,4 +39,4 @@ if sys.platform == 'darwin':
     app = BUNDLE(bundle, name='Token Cat.app', bundle_identifier='ltd.nullbytes.nb-gpt',icon=str(art),
                  info_plist={'LSUIElement': True, 'NSHighResolutionCapable': True,
                              'LSMinimumSystemVersion':'14.0', 'CFBundleDisplayName':'Token Cat',
-                             'CFBundleShortVersionString': '0.4.0', 'CFBundleVersion':'0.4.0'})
+                             'CFBundleShortVersionString': '0.5.0', 'CFBundleVersion':'0.5.0'})

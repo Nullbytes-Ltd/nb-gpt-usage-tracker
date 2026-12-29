@@ -12,6 +12,7 @@ export type Row = {
   model: string | null;
   quality: string;
   input: number | null;
+  reported_total?: number | null;
   output: number | null;
   cached: number | null;
   reasoning: number | null;
@@ -50,9 +51,11 @@ export function sum(numbers: (number | null)[]) {
 export function tokens(rows: Row[], quality = "measured") {
   return sum(
     rows.map((r) =>
-      r.quality === quality && r.input !== null && r.output !== null
-        ? r.input + r.output
-        : null,
+      r.quality !== quality
+        ? null
+        : r.input !== null && r.output !== null
+          ? r.input + r.output
+          : (r.reported_total ?? null),
     ),
   );
 }
@@ -66,7 +69,21 @@ export function group<T>(items: T[], key: (item: T) => string) {
   return [...groups];
 }
 // Resolve each instant separately so DST transitions use the offset at the event.
-export function localDay(iso: string) {
+const dayFormatters = new Map<string, Intl.DateTimeFormat>();
+export function localDay(iso: string, zone?: string) {
+  if (zone) {
+    if (!dayFormatters.has(zone))
+      dayFormatters.set(
+        zone,
+        new Intl.DateTimeFormat("sv-SE", {
+          timeZone: zone,
+          year: "numeric",
+          month: "2-digit",
+          day: "2-digit",
+        }),
+      );
+    return dayFormatters.get(zone)!.format(new Date(iso));
+  }
   const d = new Date(iso);
   return new Date(d.getTime() - d.getTimezoneOffset() * 60000)
     .toISOString()
@@ -81,4 +98,17 @@ export function bucket(iso: string, period: string, offset = 0) {
         (period === "Weekly" ? ((d.getUTCDay() + 6) % 7) + 7 * offset : offset),
     );
   return d.toISOString().slice(0, 10);
+}
+
+export function dayStart(day: string, zone?: string) {
+  if (!zone) return Date.parse(day + "T00:00:00");
+  const center = Date.parse(day);
+  let left = center - 86400000,
+    right = center + 86400000;
+  while (left < right) {
+    const mid = Math.floor((left + right) / 2);
+    if (localDay(new Date(mid).toISOString(), zone) < day) left = mid + 1;
+    else right = mid;
+  }
+  return left;
 }

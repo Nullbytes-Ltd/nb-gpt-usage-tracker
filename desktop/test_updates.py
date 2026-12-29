@@ -22,17 +22,17 @@ class Updates(unittest.TestCase):
         self.path = Path(tmp.name)
         self.suffix = "windows-x64.zip"
         self.asset = dict(
-            name="token-cat-v0.4.10-windows-x64.zip",
+            name="token-cat-v0.5.10-windows-x64.zip",
             size=3,
             state="uploaded",
             digest="sha256:" + hashlib.sha256(b"zip").hexdigest(),
         )
         self.info = dict(
-            tag_name="v0.4.10", draft=False, prerelease=False, assets=[self.asset]
+            tag_name="v0.5.10", draft=False, prerelease=False, assets=[self.asset]
         )
 
     def test_versions(self):
-        for current in ("0.4.10", "0.5.0", "1.0.1"):
+        for current in ("0.5.10", "0.6.0", "1.0.1"):
             self.assertIsNone(select_release(self.info, self.suffix, current))
         for change in (
             dict(draft=True),
@@ -40,7 +40,7 @@ class Updates(unittest.TestCase):
             dict(tag_name="v0.3.0-beta"),
         ):
             self.assertIsNone(select_release({**self.info, **change}, self.suffix))
-        self.assertEqual(select_release(self.info, self.suffix, "0.4.9")[0], "v0.4.10")
+        self.assertEqual(select_release(self.info, self.suffix, "0.5.9")[0], "v0.5.10")
         with self.assertRaises(ValueError):
             select_release(self.info, "macos-arm64.dmg")
         self.asset["digest"] = None

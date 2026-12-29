@@ -1,6 +1,14 @@
 import { sessionStats } from "./stats";
 import { it, expect } from "vitest";
-import { localDay, tokens, bucket, sum, group, type Row } from "./stats";
+import {
+  dayStart,
+  localDay,
+  tokens,
+  bucket,
+  sum,
+  group,
+  type Row,
+} from "./stats";
 it("sums shared session usage while preserving missing costs", () => {
   const a = sessionStats([
     ["1", "s", "2026", 4, 2, null],
@@ -40,4 +48,20 @@ it("rolls activity over at local midnight without changing billing dates", () =>
 it("uses UTC calendar boundaries", () => {
   expect(bucket("2026-03-31", "Monthly", 1)).toBe("2026-02-01");
   expect(bucket("2026-01-04", "Weekly")).toBe("2025-12-29");
+});
+
+it("uses the chosen reporting timezone through DST", () => {
+  expect(localDay("2026-01-01T01:00Z", "America/New_York")).toBe("2025-12-31");
+  const start = dayStart("2026-03-08", "America/New_York");
+  expect(dayStart("2026-03-09", "America/New_York") - start).toBe(23 * 3600000);
+  expect(
+    tokens([
+      {
+        input: null,
+        output: null,
+        reported_total: 77,
+        quality: "measured",
+      } as Row,
+    ]),
+  ).toBe(77);
 });

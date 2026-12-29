@@ -16,6 +16,13 @@ from cryptography.exceptions import InvalidTag
 MAX_BYTES = 16 * 1024 * 1024
 MAX_ROWS = 50000
 MAX_PEERS = 12
+PART_ROWS = 4096
+MAX_PARTS = 128
+PART_BYTES = 1024 * 1024
+
+
+def sharing_mode(options):
+    return options.get("sharing_mode", "folder" if options.get("sharing") else "local")
 
 
 def digest(value):
@@ -99,6 +106,7 @@ class Exchange:
         self.prefix = "token-cat-v1-" + digest(config["code"])[:16] + "-"
         self.path = self.folder / (self.prefix + self.device + ".tcusage")
         self.last = None
+        self.parts = {}
         self.result = {"state": "Connecting", "peers": []}
         self.lock = threading.Lock()
         self.next = 0
@@ -127,35 +135,121 @@ class Exchange:
         try:
             self.result = self.exchange(events)
         except Exception:
-            self.result = {"state": "Sharing unavailable", "peers": []}
+            self.result = {
+                "state": "Folder offline · cached reports",
+                "peers": self.result["peers"],
+            }
+
+    def _publish(self, path, doc, limit):
+        nonce = secrets.token_bytes(12)
+        payload = nonce + self.crypto.encrypt(
+            nonce, json.dumps(doc, separators=(",", ":")).encode(), path.name.encode()
+        )
+        if len(payload) > limit:
+            raise ValueError("Report too large")
+        with NamedTemporaryFile(dir=self.folder, delete=False) as f:
+            tmp = Path(f.name)
+            f.write(payload)
+        try:
+            with self.lock:
+                if self.closed:
+                    raise OSError("Sharing closed")
+                tmp.replace(path)
+        finally:
+            tmp.unlink(missing_ok=True)
+        return sha256(payload).hexdigest()
+
+    def _read(self, path, limit, expected=None):
+        if path.is_symlink() or not path.is_file():
+            raise ValueError()
+        with path.open("rb") as f:
+            data = f.read(limit + 1)
+        if len(data) > limit or (expected and sha256(data).hexdigest() != expected):
+            raise ValueError()
+        return json.loads(self.crypto.decrypt(data[:12], data[12:], path.name.encode()))
+
+    def _part(self, path, index):
+        return path.with_suffix(f".part-{index:03d}")
+
+    def _publish_large(self, rows):
+        # Keep the mutable tail in the index. Full pages stay unchanged as new rows arrive.
+        if len(rows) > (MAX_PARTS + 1) * PART_ROWS:
+            raise ValueError("Folder capacity reached")
+        ordered = sorted(rows, key=lambda r: (r[2], r[0]))
+        parts = []
+        updated = datetime.now(UTC).isoformat()
+        offset = 0
+        while len(ordered) - offset > PART_ROWS:
+            block = ordered[offset : offset + PART_ROWS]
+            offset += PART_ROWS
+            validate(dict(name=self.name, updated=updated, rows=block))
+            i = len(parts)
+            path = self._part(self.path, i)
+            cached = self.parts.get(i)
+            if (
+                not cached
+                or block != cached[0]
+                or not path.is_file()
+                or path.is_symlink()
+            ):
+                self.parts[i] = (block, self._publish(path, block, PART_BYTES))
+            parts.append(self.parts[i][1])
+        doc = validate(dict(name=self.name, updated=updated, rows=ordered[offset:]))
+        self._publish(self.path, dict(doc, parts=parts), PART_BYTES)
+
+    def _receive(self, path):
+        doc = self._read(path, MAX_BYTES)
+        if not isinstance(doc, dict) or "parts" not in doc:
+            return validate(doc)
+        hashes = doc.pop("parts")
+        validate(doc)
+        if (
+            not isinstance(hashes, list)
+            or not 1 <= len(hashes) <= MAX_PARTS
+            or len(doc["rows"]) > PART_ROWS
+        ):
+            raise ValueError()
+        rows = []
+        for i, h in enumerate(hashes):
+            if not isinstance(h, str) or not re.fullmatch("[a-f0-9]{64}", h):
+                raise ValueError()
+            page = self._read(self._part(path, i), PART_BYTES, h)
+            if not isinstance(page, list) or len(page) != PART_ROWS:
+                raise ValueError()
+            validate(dict(doc, rows=page))
+            rows.extend(page)
+        return dict(doc, rows=rows + doc["rows"])
 
     def exchange(self, events):
+        if self.closed:
+            return {"state": "Off", "peers": []}
         rows = project(events)
-        if len(rows) > MAX_ROWS:
-            raise ValueError("Snapshot too large")
-        if rows != self.last or not self.path.exists():
-            doc = validate(
-                dict(name=self.name, updated=datetime.now(UTC).isoformat(), rows=rows)
-            )
-            nonce = secrets.token_bytes(12)
-            payload = nonce + self.crypto.encrypt(
-                nonce,
-                json.dumps(doc, separators=(",", ":")).encode(),
-                self.path.name.encode(),
-            )
-            if len(payload) > MAX_BYTES:
-                raise ValueError()
-            with NamedTemporaryFile(dir=self.folder, delete=False) as f:
-                tmp = Path(f.name)
-                f.write(payload)
-            try:
-                with self.lock:
-                    if self.closed:
-                        return {"state": "Off", "peers": []}
-                    tmp.replace(self.path)
-                    self.last = rows
-            finally:
-                tmp.unlink(missing_ok=True)
+        if len(rows) > (MAX_PARTS + 1) * PART_ROWS:
+            return {
+                "state": "Folder limit reached · use Token Cat Sync",
+                "peers": self.result["peers"],
+            }
+        if (
+            rows != self.last
+            or not self.path.exists()
+            or any(not self._part(self.path, i).is_file() for i in self.parts)
+        ):
+            if len(rows) > MAX_ROWS:
+                self._publish_large(rows)
+            else:
+                self.parts.clear()
+                self._publish(
+                    self.path,
+                    validate(
+                        dict(
+                            name=self.name,
+                            updated=datetime.now(UTC).isoformat(),
+                            rows=rows,
+                        )
+                    ),
+                    MAX_BYTES,
+                )
+            self.last = rows
         peers = []
         skipped = 0
         for p in self.folder.glob(self.prefix + "*.tcusage"):
@@ -173,12 +267,7 @@ class Exchange:
                     or not p.is_file()
                 ):
                     raise ValueError()
-                with p.open("rb") as f:
-                    data = f.read(MAX_BYTES + 1)
-                if len(data) > MAX_BYTES:
-                    raise ValueError()
-                raw = self.crypto.decrypt(data[:12], data[12:], p.name.encode())
-                doc = validate(json.loads(raw))
+                doc = self._receive(p)
                 peers.append(dict(doc, device=p.stem[-32:]))
             except (
                 InvalidTag,
@@ -189,26 +278,65 @@ class Exchange:
                 OverflowError,
             ):
                 skipped += 1
+                saved = next(
+                    (x for x in self.result["peers"] if x["device"] == p.stem[-32:]),
+                    None,
+                )
+                if saved and re.fullmatch(
+                    self.prefix + "[a-f0-9]{32}" + r"\.tcusage", p.name
+                ):
+                    peers.append(saved)
         return dict(
             state="Some reports skipped" if skipped else "Sharing on", peers=peers
         )
 
 
-def combined(events, exchange):
+def combined(events, exchange, sync=None):
     local = project(events)
     report = exchange.snapshot(events) if exchange else {"state": "Off", "peers": []}
-    seen = {r[0] for r in local}
-    peers = []
-    for peer in sorted(report["peers"], key=lambda p: p["device"]):
-        unique = []
-        for row in peer["rows"]:
-            if row[0] not in seen:
-                unique.append(row)
-                seen.add(row[0])
-        peers.append(dict(peer, rows=unique))
+    linked = sync.peers if sync else []
+    peers = sorted([*linked, *report["peers"]], key=lambda p: p["device"])
+    name = exchange.name if exchange else "This device"
+    groups = {}
+    conflicts = []
+    price_conflicts = 0
+    devices = [dict(name=name, device="local", rows=local), *peers]
+    filtered = [[] for d in devices]
+    for index, device in enumerate(devices):
+        for row in device["rows"]:
+            groups.setdefault(row[0], []).append((index, row))
+    for identity, copies in groups.items():
+        first, row = copies[0]
+        if len(copies) > 1:
+            if len({tuple(r[1:5]) for _, r in copies}) > 1:
+                conflicts.append(
+                    dict(
+                        id=identity,
+                        versions=[
+                            dict(
+                                name=devices[i]["name"],
+                                at=r[2],
+                                input=r[3],
+                                output=r[4],
+                            )
+                            for i, r in copies
+                        ],
+                    )
+                )
+                continue
+            if len({r[5] for _, r in copies}) > 1:
+                price_conflicts += 1
+                row = [*row[:5], None]
+        filtered[first].append(row)
+    state = report["state"]
+    if linked:
+        state = "Token Cat Sync" + (" + " + state if exchange else "")
     return dict(
-        state=report["state"],
-        name=exchange.name if exchange else "This device",
-        local=local,
-        peers=peers,
+        state=state,
+        name=name,
+        local=filtered[0],
+        peers=[dict(p, rows=filtered[i + 1]) for i, p in enumerate(peers)],
+        conflicts=conflicts,
+        price_conflicts=price_conflicts,
+        sync=sync.view() if sync else None,
     )

@@ -10,7 +10,7 @@ import {
   category,
   pressure,
 } from "./insights";
-import { group, tokens, sum, type Row } from "./stats";
+import { dayStart, group, tokens, sum, type Row } from "./stats";
 const num = (n: number | null) =>
   n === null ? "—" : n.toLocaleString("en-US");
 const percent = (n: number | null) =>
@@ -50,10 +50,12 @@ export function Countdown({ reset, now }: { reset: string; now: string }) {
   );
 }
 function Limits({
+  profile,
   history,
   limits,
   now,
 }: {
+  profile?: string;
   history: WindowSample[];
   limits: WindowSample[];
   now: string;
@@ -69,7 +71,10 @@ function Limits({
   const samples =
     (groups.find(([k]) => k === selected) ??
       groups.find(
-        ([, g]) => g[0].window === "Weekly" && g[0].source === "Codex account",
+        ([, g]) =>
+          g[0].window === "Weekly" &&
+          g[0].source ===
+            (profile ? "Codex account · " + profile : "Codex account"),
       ) ??
       groups.find(([, g]) => g[0].window === "Weekly") ??
       groups[0])?.[1] ?? [];
@@ -233,10 +238,12 @@ function Limits({
 type Props = {
   rows: Row[];
   activity: Activity[];
+  profile?: string;
   history: WindowSample[];
   limits: WindowSample[];
   now: string;
   start: string;
+  zone?: string;
   diagnostics?: { skipped: number; malformed: number };
 };
 export function InsightsPanel({
@@ -246,10 +253,12 @@ export function InsightsPanel({
   limits,
   now,
   start,
+  zone,
+  profile,
   diagnostics,
 }: Props) {
   const [focus, setFocus] = useState("");
-  const from = Date.parse(start + "T00:00:00");
+  const from = dayStart(start, zone);
   const list = sessions(rows, activity, from, Date.parse(now)).sort(
     (a, b) => (b.tokens ?? 0) - (a.tokens ?? 0),
   );
@@ -276,7 +285,7 @@ export function InsightsPanel({
           <strong>
             {num(c.measured)} / {num(rows.length)}
           </strong>
-          <small>Complete input and output</small>
+          <small>Complete totals, including reported totals</small>
         </section>
         <section>
           <div className="line">
@@ -307,7 +316,7 @@ export function InsightsPanel({
           <small>Explicit log events</small>
         </section>
       </div>
-      <Limits history={history} limits={limits} now={now} />
+      <Limits profile={profile} history={history} limits={limits} now={now} />
       <section>
         <h2>Activity breakdown</h2>
         <p>

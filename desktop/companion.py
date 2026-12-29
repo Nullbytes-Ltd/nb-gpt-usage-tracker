@@ -27,7 +27,7 @@ from embedded import Local, data_dir
 from login_item import login_item
 from update_menu import UpdateMenu, acknowledge
 from updates import VERSION
-from sources import Sources, read_options
+from sources import Sources, read_options, SharingSetup
 
 
 from widget import Meter, icon
@@ -77,6 +77,9 @@ class Tracker:
         self.menu.addAction("Open dashboard", self.dashboard)
         self.menu.addAction("Refresh now", self.refresh)
         self.menu.addAction("Connection…", self.configure)
+        self.share_action = self.menu.addAction(
+            "Sharing && sync…", lambda: self.choose_sharing(False)
+        )
         self.source_action = self.menu.addAction(
             "Codex account && sources…", self.sources
         )
@@ -152,7 +155,10 @@ class Tracker:
             and not os.getenv("NB_CODEX_SESSIONS")
             and "--smoke" not in sys.argv
         ):
-            self.configure()
+            if not self.source_file.exists():
+                QTimer.singleShot(0, lambda: self.choose_sharing(True))
+            else:
+                self.configure()
 
     def read_preference(self):
         if self.preference.exists():
@@ -177,6 +183,7 @@ class Tracker:
 
     def sync_menu(self):
         self.source_action.setEnabled(self.local is not None)
+        self.share_action.setEnabled(self.local is not None)
         if getattr(sys, "frozen", False):
             try:
                 self.login_action.setChecked(login_item())
@@ -209,11 +216,34 @@ class Tracker:
         dialog = Sources(self.local.options)
         if not dialog.exec() or dialog.options == self.local.options:
             return
+        self.apply_options(dialog.options)
+
+    def choose_sharing(self, first):
+        if not self.local:
+            return
+        dialog = SharingSetup(
+            self.local.options, first, self.widget if sys.platform == "darwin" else None
+        )
+        if not dialog.exec():
+            if first:
+                self.configure()
+            return
+        if (
+            self.apply_options(
+                dialog.options, dialog.logs.isChecked() if first else None
+            )
+            and dialog.options["sharing_mode"] == "sync"
+        ):
+            QDesktopServices.openUrl(
+                QUrl(self.local.launch_url(False).replace("/#", "/?global=1#"))
+            )
+
+    def apply_options(self, options, logs=None):
         try:
             with NamedTemporaryFile(
                 mode="w", encoding="utf-8", dir=self.source_file.parent, delete=False
             ) as temp:
-                json.dump(dialog.options, temp)
+                json.dump(options, temp)
             try:
                 os.replace(temp.name, self.source_file)
             finally:
@@ -222,7 +252,10 @@ class Tracker:
             QMessageBox.warning(None, "Token Cat", "Cannot save source preferences.")
             return
         self.reset_options()
+        if logs is not None:
+            self.codex.setChecked(logs)
         self.connect()
+        return bool(self.local and self.local.options == options)
 
     def configure(self):
         if sys.platform == "darwin" and not self.widget.isVisible():

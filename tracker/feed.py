@@ -40,6 +40,18 @@ def mark(conn, table, keys):
     )
 
 
+COUNTERS = (
+    "skipped",
+    "malformed",
+    "repeats",
+    "resets",
+    "regressions",
+    "inconsistent",
+    "gaps",
+    "inherited",
+)
+
+
 class Feed:
     def __init__(self, db, records, index):
         self.db = db
@@ -71,7 +83,11 @@ class Feed:
         dirty = set()
         for kind, key, value in changed:
             if kind == "checkpoint":
-                value = {k: value.get(k, 0) for k in ("skipped", "malformed")}
+                value = {
+                    **{k: value.get(k, 0) for k in COUNTERS},
+                    "last_good": value.get("last_good", ""),
+                    "last_issue": value.get("last_issue", ""),
+                }
             self.rows[kind][key] = (end, value)
             if kind == "event":
                 dirty.add((value["source"], value["id"]))
@@ -132,8 +148,12 @@ class Feed:
                 activity=[] if widget else values("activity", rev),
                 history=[] if widget else values("history", rev),
                 diagnostics={
-                    k: sum(r[k] for r in values("checkpoint"))
-                    for k in ("skipped", "malformed")
+                    **{k: sum(r[k] for r in values("checkpoint")) for k in COUNTERS},
+                    **{
+                        k: max((r[k] for r in values("checkpoint")), default="") or None
+                        for k in ("last_issue", "last_good")
+                    },
+                    "files": len(self.rows["checkpoint"]),
                 },
             )
             return (

@@ -6,6 +6,7 @@ import threading
 from . import collect
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.staticfiles import StaticFiles
@@ -29,8 +30,8 @@ records = Table(
 revisions = revision_table(schema)
 
 
-def assess(b, rows, now):
-    today = now.date()
+def assess(b, rows, now, zone=UTC):
+    today = now.astimezone(zone).date()
     start = {
         "daily": today,
         "weekly": today - timedelta(days=today.weekday()),
@@ -40,13 +41,18 @@ def assess(b, rows, now):
         r
         for r in rows
         if r["agent"] == b["agent"]
-        and start.isoformat() <= r["at"]
+        and start <= datetime.fromisoformat(r["at"]).astimezone(zone).date()
         and datetime.fromisoformat(r["at"]) <= now
     ]
     known = [
         r["input"] + r["output"]
+        if None not in (r["input"], r["output"])
+        else r["reported_total"]
         for r in selected
-        if r["quality"] == "measured" and None not in (r["input"], r["output"])
+        if r["quality"] == "measured"
+        and (
+            None not in (r["input"], r["output"]) or r.get("reported_total") is not None
+        )
     ]
     used = sum(known) if known else None
     status = (
@@ -71,7 +77,10 @@ def create(
     account=None,
     reports=None,
     on_poll=None,
+    timezone=None,
 ):
+    zone_name = timezone if timezone is not None else os.getenv("TRACKER_TIMEZONE", "")
+    zone = ZoneInfo(zone_name) if zone_name else UTC
     status = {"Codex": "Off", "OpenAI billing": "Off"}
 
     @asynccontextmanager
@@ -88,13 +97,14 @@ def create(
             checkpoints=checkpoint,
             batch=transaction,
         )
+        app.state.backfill = shutdown.backfill
         try:
             yield
         finally:
             shutdown()
             db.dispose()
 
-    app = FastAPI(title="Token Cat", version="0.4.0", lifespan=lifespan)
+    app = FastAPI(title="Token Cat", version="0.5.0", lifespan=lifespan)
     if desktop_router is not None:
         app.include_router(desktop_router)
     db = create_engine(url or os.getenv("DATABASE_URL", "sqlite:///usage.db"))
@@ -231,7 +241,12 @@ def create(
 
     def account_windows(profile):
         for window in profile.get("windows", []):
-            observe(Limit.model_validate(window))
+            tag = profile.get("profile")
+            observe(
+                Limit.model_validate(
+                    dict(window, source="Codex account · " + tag) if tag else window
+                )
+            )
 
     app.state.account_windows = account_windows
 
@@ -276,6 +291,16 @@ def create(
         return put(
             "sample" if demo_mode else "budget", data.agent, data.model_dump(), True
         )
+
+    if desktop_router is not None:
+
+        @app.post("/api/desktop/history", dependencies=auth)
+        def history(archives: bool = False):
+            if not app.state.backfill(archives):
+                raise HTTPException(
+                    409, "Enable a local source or wait for the import to finish."
+                )
+            return {"status": "Running"}
 
     @app.get("/api/dashboard", dependencies=auth)
     def dashboard(
@@ -327,7 +352,8 @@ def create(
             **delta,
             charges=charges,
             limits=limits,
-            budgets=[assess(b, events, now) for b in budgets],
+            timezone=zone_name,
+            budgets=[assess(b, events, now, zone) for b in budgets],
             prices=prices,
             demo=demo_mode,
         )

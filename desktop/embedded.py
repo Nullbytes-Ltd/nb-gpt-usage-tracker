@@ -16,7 +16,8 @@ from sqlalchemy import URL
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 import uvicorn
 from codex_account import read_account
-from sharing import Exchange, combined
+from sharing import Exchange, combined, sharing_mode
+from sync_client import Sync
 
 if not getattr(sys, "frozen", False):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -60,7 +61,13 @@ class Local:
     def poll(self):
         while not self.end_poll.is_set():
             try:
-                profile = read_account(self.end_poll, self.options.get("cli", ""))
+                profile = read_account(
+                    self.end_poll, self.options.get("cli", ""), self.profile_salt
+                )
+                if self.options.get("profile") and profile.get("state") == "Connected":
+                    profile["profile"] = (
+                        self.options["profile"] + " " + profile.get("profile", "")
+                    ).strip()
                 if not self.end_poll.is_set():
                     self.account_windows(profile)
                     self.account = profile
@@ -87,14 +94,36 @@ class Local:
         sessions = os.getenv("NB_CODEX_SESSIONS") or str(
             Path(os.getenv("CODEX_HOME") or Path.home() / ".codex") / "sessions"
         )
-        sharing = self.options.get("sharing")
+        mode = sharing_mode(self.options)
+        sharing = self.options.get("sharing") if mode == "folder" else None
         self.sharing = Exchange(sharing) if sharing else None
+        self.sync = Sync(path) if mode == "sync" else None
+        if self.options.get("account"):
+            salt = path / "profiles.salt"
+            if not salt.exists():
+                with salt.open("xb") as f:
+                    f.write(secrets.token_bytes(32))
+            self.profile_salt = salt.read_bytes()
+        router.add_api_route(
+            "/api/desktop/sync",
+            self.manage_sync,
+            methods=["POST"],
+            include_in_schema=False,
+        )
+
+        def refresh(events):
+            if self.sync:
+                self.sync.snapshot(events)
+            if self.sharing:
+                self.sharing.snapshot(events)
+
         app = create(
             URL.create("sqlite", database=str(path / "usage.db")),
             self.key,
             desktop_router=router,
-            reports=lambda events: combined(events, self.sharing),
-            on_poll=self.sharing.snapshot if self.sharing else None,
+            reports=lambda events: combined(events, self.sharing, self.sync),
+            on_poll=refresh,
+            timezone=self.options.get("timezone", ""),
             sessions=sessions if self.codex else "",
             extra=self.options.get("folders", []),
             account=(lambda: self.account) if self.options.get("account") else None,
@@ -129,6 +158,25 @@ class Local:
         if self.options.get("account"):
             threading.Thread(target=self.poll, daemon=True).start()
 
+    def manage_sync(self, request: Request, body: dict):
+        if request.headers.get(
+            "origin", self.base
+        ) != self.base or not secrets.compare_digest(
+            request.headers.get("authorization", "").encode(),
+            ("Bearer " + self.key).encode(),
+        ):
+            raise HTTPException(403)
+        if not self.sync:
+            raise HTTPException(409, "Choose Token Cat Sync in Sharing & sync first.")
+        try:
+            result = self.sync.control(**body)
+            return JSONResponse(result, headers={"Cache-Control": "no-store"})
+        except Exception:
+            raise HTTPException(
+                400,
+                "Check the relay address, creation key or invitation. Invitations expire after ten minutes and work once.",
+            )
+
     def launch_url(self, demo=False):
         ticket = secrets.token_urlsafe(32)
         with self.guard:
@@ -152,6 +200,8 @@ class Local:
 
     def close(self):
         self.end_poll.set()
+        if getattr(self, "sync", None):
+            self.sync.close()
         if getattr(self, "sharing", None):
             self.sharing.close()
         if hasattr(self, "server"):

@@ -264,7 +264,7 @@ class Meter(QWidget):
                 else "No tokens recorded this minute"
             )
         elif 241 <= y < 302:
-            msg = f"Estimated from {self.data['priced']} of {self.data['records']} records. Usage resets at local midnight. Reported charges use UTC days."
+            msg = f"Estimated from {self.data['priced']} of {self.data['records']} records. Usage resets at {self.data.get('zone','local')} midnight. Reported charges use UTC days."
         elif 302 <= y < 366 and self.data["allowance"]:
             a = self.data["allowance"]
             msg = (
@@ -279,7 +279,7 @@ class Meter(QWidget):
                 + " local"
             )
         elif y < 155 and self.data["tokens"] is not None:
-            msg = f"{self.data['tokens']:,} measured tokens since local midnight"
+            msg = f"{self.data['tokens']:,} measured tokens since {self.data.get('zone','local')} midnight"
         if msg:
             QToolTip.showText(event.globalPosition().toPoint(), msg, self)
         else:

@@ -47,6 +47,21 @@ if __name__ == "__main__":
     print("Local test server ready")
     app = QApplication([])
     print("Qt platform", app.platformName())
+    from sources import SharingSetup
+
+    setup = SharingSetup({}, True)
+    assert setup.choices["folder"].isChecked() and not setup.logs.isChecked()
+    setup.choices["sync"].click()
+    setup.next.click()
+    assert setup.options["sharing_mode"] == "sync"
+    setup = SharingSetup({"sharing": {"name": "existing"}})
+    assert setup.choices["folder"].isChecked()
+    setup.choices["local"].click()
+    setup.next.click()
+    assert (
+        setup.options["sharing_mode"] == "local"
+        and setup.options["sharing"]["name"] == "existing"
+    )
     widget = Tracker()
     print("Tray and widget initialized")
     wait()
