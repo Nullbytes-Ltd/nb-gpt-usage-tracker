@@ -698,3 +698,67 @@ input[type="number"] {
   cursor: pointer;
   font-weight: 600;
 }
+
+.tc-last {
+  display: grid;
+  gap: 3px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.tc-last span {
+  font-size: 11px;
+  color: #5549a5;
+}
+.tc-spin {
+  animation: tc-rotate 0.9s linear infinite;
+  color: #6743d2;
+}
+@keyframes tc-rotate {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tc-spin {
+    animation: none;
+  }
+}
+.tc-health {
+  font-size: 13px;
+  line-height: 1.75;
+  overflow-wrap: anywhere;
+}
+.tc-pair .tc-health {
+  margin-top: 12px;
+}
+.tc-health .tc-caution {
+  color: #92400e;
+}
+.tc-health .tc-ok {
+  color: #086554;
+}
+.tc-health-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+  margin: 17px 0 8px;
+}
+.tc-health-grid > div {
+  display: grid;
+  background: #f5f4fe;
+  padding: 12px 16px;
+  border-radius: 12px;
+}
+.tc-health-grid strong {
+  font-size: 23px;
+  font-variant-numeric: tabular-nums;
+}
+.tc-pricing progress {
+  width: 100%;
+  accent-color: #6851ce;
+  height: 12px;
+}
+.tc-pricing p {
+  color: #525e78;
+  font-size: 14px;
+}

@@ -9,6 +9,7 @@
 | 0.4.0 | Allowance history and countdowns, session timing, context and compactions, review and subagent breakdowns, coverage, checkpoints and incremental refresh | Replay and restart parity, dashboard tests and Windows, Apple silicon and Intel package checks |
 | 0.4.x | Migrations, indexed period rollups, pagination, retention controls and scoped writer credentials | Backfill parity and isolation tests on both databases |
 | 0.5.0 | Data quality, reset handling, optional backfill, account tags, reporting timezone, first-run sharing options, encrypted relay and conflict detection | Two-client pairing, replay, revocation, offline recovery, AWS template validation and native builds |
+| 0.5.1 | On-demand refresh, progress and last success, estimate coverage, sync health and optional AWS alerts | Test local scans, widget and tray actions, incomplete refreshes, queue health and generated AWS template on CI with all three desktop packages |
 | 0.6.0 | Optional spend alerts, delivery history, signed webhooks and permissioned workspace connectors | Deduplicated delivery and documented telemetry coverage per connector |
 
 Personal ChatGPT automation remains conditional on a supported interface with explicit access and documented measurement semantics.

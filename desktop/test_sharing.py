@@ -30,6 +30,27 @@ class Sharing(unittest.TestCase):
         self.mac = Exchange(dict(options, name="Mac", device="a" * 32))
         self.pc = Exchange(dict(options, name="Windows", device="b" * 32))
 
+    def test_force_check_and_folder_health(self):
+        self.mac.exchange([event("new")])
+        self.pc.next = float("inf")
+        self.pc.force([])
+        self.pc.worker.join(5)
+        view = combined([], self.pc)
+        self.assertEqual(len(view["peers"]), 1)
+        self.assertTrue(view["folder_health"]["success"])
+        self.assertTrue(view["folder_health"]["checked"])
+        from unittest.mock import patch
+
+        with patch.object(self.pc, "exchange", side_effect=OSError("private")):
+            self.pc.force([])
+            self.pc.worker.join(5)
+        failed = combined([], self.pc)
+        self.assertEqual(failed["peers"], view["peers"])
+        self.assertEqual(
+            failed["folder_health"]["success"], view["folder_health"]["success"]
+        )
+        self.assertIn("offline", failed["state"])
+
     def test_opt_in_and_privacy(self):
         events = [
             event("private-id"),

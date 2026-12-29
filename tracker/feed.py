@@ -5,6 +5,7 @@ import json
 import secrets
 from threading import Lock
 
+from .domain import pricing_gap
 from sqlalchemy import Column, Table, String, Integer, select, and_
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -106,6 +107,8 @@ class Feed:
                 )
                 if source == "Codex local" and origin:
                     event.update(origin[1])
+                if event.get("estimate") is None:
+                    event["pricing_gap"] = pricing_gap(event)
                 self.event_versions[(source, identity)] = (end, event)
             self.events = sorted(
                 (r for _, r in self.event_versions.values()),

@@ -1,4 +1,4 @@
-# Token Cat desktop · 0.5.0
+# Token Cat desktop · 0.5.1
 
 New to Token Cat? Follow the [illustrated installation and setup guide](https://github.com/Nullbytes-Ltd/token-cat#install-token-cat) for Windows 11 and macOS, including [how to pair two computers](https://github.com/Nullbytes-Ltd/token-cat#connect-two-computers).
 
@@ -79,6 +79,12 @@ Advanced options include NB_CODEX_SESSIONS for a custom path (enables collection
 ## Token Cat
 
 Drag the widget to position it. Click the diamond to pin or unpin it and the cross to hide it. Reopen from the tray or menu bar. Hover the total for exact measured usage, the bars for minute details, the costs for estimate coverage and the allowance for observation and reset times. The arrows refresh and the three dots open Connection. A token increase briefly replaces the run count.
+
+## Refresh on demand
+
+Click the circular arrow on the widget, choose **Refresh now** from the tray or menu bar, or use the dashboard refresh button. Wait for the spinning icon to stop. Hover over the arrow to see the last successful check. If a source fails, check the dashboard warning, correct that source and retry. A failed check keeps the previous successful time.
+
+Refresh scans enabled session folders, requests fresh Codex limits if connected and checks your chosen sharing method. It leaves hourly billing imports on their schedule. Open **Global usage** to check the folder read time or each link's relay contact, receipts and waiting records. Keep both apps open until receipts arrive. The widget keeps showing personal usage.
 
 ## Reading the menu
 

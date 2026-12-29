@@ -11,7 +11,19 @@ One person operates the relay. The other person only needs Token Cat and an invi
 3. In the [AWS CloudFormation console](https://console.aws.amazon.com/cloudformation), choose your region, then **Create stack → With new resources → Choose an existing template → Upload a template file**. Upload the generated YAML. [AWS instructions](https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/cfn-console-create-stack.html)
 4. Name the stack `token-cat-sync`. Paste **CreationKeyHash** into the matching parameter. Review the resources and acknowledge IAM role creation and the serverless transform if prompted. The stack creates an HTTP API, one Lambda function, an execution role, a DynamoDB table and seven-day log retention. Use a deployment identity with permission to provision these resources. No AWS credentials go into Token Cat.
 5. After **CREATE_COMPLETE**, copy **Outputs → RelayUrl**. In the setup tab enter the URL without /v1, the private creation key if needed, and a device label. Only use a relay you control or trust. The creation key is sent to that relay over HTTPS. No domain registration, permanent server or public access to your laptop is required.
-6. Set a billing alert in [AWS Budgets](https://console.aws.amazon.com/billing/home#/budgets). A $2 monthly alert is reasonable for an initial two-laptop trial. Alerts and API throttles are not spending caps. Monitor API Gateway request counts, Lambda errors and DynamoDB consumption.
+6. Review [optional relay monitoring](#optional-relay-monitoring) to set up alerts. Monitor API Gateway request counts, Lambda errors and DynamoDB consumption even if alerts are disabled.
+
+## Optional relay monitoring
+
+The v0.5.1 template adds a public `GET /health` check that reads a reserved DynamoDB key and returns only `{"ok":true}` on success. It never writes a mailbox or returns usage data. Updating the desktop app alone leaves AWS unchanged.
+
+1. For an existing relay, open **CloudFormation** in its original region, select the existing stack and choose **Update stack**. Replace the template with the generated YAML from step 2 above. Choose **Use previous value** for `CreationKeyHash`. Never enter the private creation key here. For a new relay, use the same monitoring parameters during creation.
+2. Enter an operator address under `MonitoringEmail`. Leave `EnableCostWarning` false initially. Review the change set before applying it. Stop if AWS would replace the existing Mailboxes table or Gateway. Confirm the SNS subscription by email.
+3. Open **Outputs → HealthUrl** and check for the success response. In CloudWatch, verify the availability and API error alarms after two five-minute periods. A scheduled Lambda probes the HTTPS endpoint every five minutes. Two failed or missing periods trigger the availability alarm. A server error in one five-minute period triggers the API alarm. SNS sends alarm and recovery messages. Neither alarm verifies peer delivery.
+4. In **Billing and Cost Management → Cost allocation tags**, [activate the user-defined tag](https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/activating-tags.html) `TokenCatRelay`. Allow time for the tag to appear and become active. Use a distinct stack name per relay to separate costs.
+5. Update the same stack with `EnableCostWarning` set to true, retaining the email and key hash. In [AWS Budgets](https://console.aws.amazon.com/billing/home#/budgets), verify the budget named in **Outputs → RelayBudgetName**. It emails the operator when actual monthly unblended costs tagged with this stack name exceed **USD 2**. It is separate from any account-wide budget. Billing data can lag. Untagged costs, unsupported resources and earlier usage may be missing. Alerts do not cap spending.
+
+Probes, alarms, notifications and logs may add charges beyond the polling estimate below. To remove the monitoring resources, set `EnableCostWarning` to false and clear `MonitoringEmail` in a stack update. This keeps the relay available.
 
 ### Monthly estimate in US East (N. Virginia)
 

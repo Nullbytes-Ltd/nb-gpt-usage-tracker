@@ -105,6 +105,7 @@ class Sync:
             timeout=8, trust_env=False, follow_redirects=False
         )
         self.lock = threading.RLock()
+        self.schedule = threading.Lock()
         self.closed = threading.Event()
         self.next = 0
         self.worker = None
@@ -157,6 +158,10 @@ class Sync:
                     state=p["state"],
                     updated=p.get("updated"),
                     contact=p.get("contact"),
+                    checked=p.get("checked"),
+                    last_received=p.get("last_received"),
+                    waiting=p.get("waiting"),
+                    acknowledged=p.get("sent", 0),
                     expires=p.get("expires"),
                     error=p.get("error"),
                     history=p.get("since") is None,
@@ -180,7 +185,7 @@ class Sync:
                     peers.append(
                         dict(
                             name=p["label"],
-                            updated=p["updated"],
+                            updated=p.get("updated") if p.get("received") else None,
                             device=k[:32],
                             rows=rows,
                         )
@@ -314,8 +319,10 @@ class Sync:
             with self.database() as db:
                 self.remove(db, p, False)
             return
+        p["checked"] = stamp()
         reply = self.call(p, "poll")
         p["error"] = None
+        p["contact"] = stamp()
         peer = reply.get("peer")
         if not peer:
             if p["state"] != "Invited":
@@ -337,7 +344,7 @@ class Sync:
         check(isinstance(label, str) and 1 <= len(label) <= 36 and label.isprintable())
         p.update(
             label=label,
-            updated=p.get("updated", stamp()),
+            updated=p.get("updated"),
             state="Linked",
             expires=None,
             contact=stamp(),
@@ -373,9 +380,10 @@ class Sync:
                     "INSERT INTO received VALUES (?,?,?)",
                     [(k, r[0], json.dumps(r)) for r in doc["rows"]],
                 )
-                p.update(received=seq, updated=doc["updated"])
+                p.update(received=seq, updated=doc["updated"], last_received=stamp())
             pending = dict(db.execute("SELECT seq,data FROM outbox WHERE link=?", (k,)))
-            if rows and len(pending) < WINDOW:
+            p["waiting"] = 0
+            if rows:
                 known = {
                     r[0] for r in db.execute("SELECT id FROM sent WHERE link=?", (k,))
                 }
@@ -389,9 +397,9 @@ class Sync:
                         >= datetime.fromisoformat(p["since"])
                     )
                 ]
-                for i in range(
-                    0, min(len(fresh), (WINDOW - len(pending)) * BATCH), BATCH
-                ):
+                capacity = (WINDOW - len(pending)) * BATCH
+                p["waiting"] = max(0, len(fresh) - capacity)
+                for i in range(0, min(len(fresh), capacity), BATCH):
                     batch = fresh[i : i + BATCH]
                     seq = p["sent"] + len(pending) + 1
                     doc = validate(dict(name=p["name"], updated=stamp(), rows=batch))
@@ -452,11 +460,21 @@ class Sync:
         with self.database() as db:
             latest = next((x for x in self.pairs(db) if x["link"] == p["link"]), None)
             if latest:
+                latest["checked"] = stamp()
                 latest["error"] = reason
                 self.save(db, latest)
 
+    def force(self, events):
+        with self.schedule:
+            if not self.closed.is_set():
+                return self.schedule_tick(events, True)
+
     def snapshot(self, events):
-        if (
+        with self.schedule:
+            self.schedule_tick(events, False)
+
+    def schedule_tick(self, events, force):
+        if not force and (
             self.closed.is_set()
             or not self.file.exists()
             or time.monotonic() < self.next
@@ -467,14 +485,19 @@ class Sync:
             4 if any(p["state"] != "Linked" for p in self.status.values()) else 30
         )
 
+        previous = self.worker
+
         def run():
             try:
+                if previous:
+                    previous.join()
                 self.tick(events)
             except Exception:
                 self.issue = "Sync unavailable. Check your credential store and relay."
 
         self.worker = threading.Thread(target=run, daemon=True)
         self.worker.start()
+        return self.worker
 
     def close(self):
         self.closed.set()

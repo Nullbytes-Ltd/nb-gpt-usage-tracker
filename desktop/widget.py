@@ -176,6 +176,19 @@ def usd(n):
     return f"${n / 1e9:,.3f}" if n < 1e9 else f"${n / 1e9:,.2f}"
 
 
+class RefreshButton(QPushButton):
+    angle = 0
+
+    def paintEvent(self, event):
+        if self.isEnabled():
+            return super().paintEvent(event)
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(QPen(QColor(mint), 2.4, Qt.SolidLine, Qt.RoundCap))
+        p.drawArc(QRectF(8, 8, 16, 16), -self.angle * 16, 250 * 16)
+        p.end()
+
+
 class Meter(QWidget):
     def __init__(self, open_dashboard, refresh, configure):
         # A normal Mac window follows ordinary stacking when unpinned.
@@ -201,7 +214,7 @@ class Meter(QWidget):
             "×", 309, 10, 32, self.hide, "Hide widget · reopen from the cat icon"
         )
         self.button("Dashboard  ↗", 21, 369, 121, open_dashboard, "Open tracker")
-        self.button("↻", 274, 369, 32, refresh, "Refresh now")
+        self.refresh_button = self.button("↻", 274, 369, 32, refresh, "Refresh now")
         self.button("•••", 310, 369, 32, configure, "Connection and demo settings")
         self.set_pin(self.settings.value("pinned", False, type=bool))
         screen = QGuiApplication.primaryScreen().availableGeometry()
@@ -218,7 +231,7 @@ class Meter(QWidget):
         self.animation.start(160)
 
     def button(self, name, x, y, w, action, hint):
-        btn = QPushButton(name, self)
+        btn = (RefreshButton if name == "↻" else QPushButton)(name, self)
         btn.setGeometry(x, y, w, 32)
         btn.setToolTip(hint)
         btn.setAccessibleName(hint)
@@ -230,6 +243,18 @@ class Meter(QWidget):
         )
         btn.clicked.connect(action)
         return btn
+
+    def set_refreshing(self, active):
+        self.refresh_button.setEnabled(not active)
+        detail = "Refreshing…" if active else "Refresh now"
+        if self.data and not active:
+            if self.data.get("issues"):
+                detail += " · Check " + ", ".join(self.data["issues"])
+            if self.data.get("last_success"):
+                last = datetime.fromisoformat(self.data["last_success"]).astimezone()
+                detail += last.strftime(" · Last successful refresh %d %b %H:%M:%S")
+        self.refresh_button.setToolTip(detail)
+        self.update()
 
     def toggle_pin(self):
         self.set_pin(not self.pinned)
@@ -264,7 +289,7 @@ class Meter(QWidget):
                 else "No tokens recorded this minute"
             )
         elif 241 <= y < 302:
-            msg = f"Estimated from {self.data['priced']} of {self.data['records']} records. Usage resets at {self.data.get('zone','local')} midnight. Reported charges use UTC days."
+            msg = f"Estimated from {self.data['priced']} of {self.data['records']} records. Usage resets at {self.data.get('zone', 'local')} midnight. Reported charges use UTC days."
         elif 302 <= y < 366 and self.data["allowance"]:
             a = self.data["allowance"]
             msg = (
@@ -279,7 +304,7 @@ class Meter(QWidget):
                 + " local"
             )
         elif y < 155 and self.data["tokens"] is not None:
-            msg = f"{self.data['tokens']:,} measured tokens since {self.data.get('zone','local')} midnight"
+            msg = f"{self.data['tokens']:,} measured tokens since {self.data.get('zone', 'local')} midnight"
         if msg:
             QToolTip.showText(event.globalPosition().toPoint(), msg, self)
         else:
@@ -292,6 +317,9 @@ class Meter(QWidget):
     def animate(self):
         if self.isVisible():
             self.tick += 1
+            if not self.refresh_button.isEnabled():
+                self.refresh_button.angle = self.tick * 48
+                self.refresh_button.update()
             if self.delta and self.tick >= self.delta[1]:
                 self.delta = None
             self.update(0, 40, 364, 118)
@@ -483,9 +511,15 @@ class Meter(QWidget):
             150,
             374,
             119,
-            d["stamp"].split("·")[-1].strip() if live else "Offline",
+            "Refreshing…"
+            if not self.refresh_button.isEnabled()
+            else "Check sources"
+            if live and d.get("issues")
+            else d.get("read_time", d["stamp"].split("·")[-1].strip())
+            if live
+            else "Offline",
             12,
-            muted,
+            gold if live and d.get("issues") else muted,
             False,
             True,
         )

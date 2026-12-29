@@ -132,7 +132,12 @@ def summary(data, zone=None):
         ("API equivalent (est.)", money(total(equiv))),
     ]
     coverage = f"{len(measured)}/{len(rows)} measured · {len(equiv)} priced · {len(charges)} project charges"
+    refresh = data.get("refresh") or {}
     return dict(
+        refreshing=bool(refresh.get("running")),
+        issues=refresh.get("issues", []),
+        last_success=refresh.get("success"),
+        read_time=local.strftime("%H:%M:%S"),
         bars=bars,
         allowance=allowance,
         tokens=tokens,

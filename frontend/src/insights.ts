@@ -52,6 +52,24 @@ export function pressure(r: Row) {
     ? (100 * r.input) / r.context_window
     : null;
 }
+export function pricingGaps(rows: Row[]) {
+  return group(
+    rows.filter((r) => r.estimate === null),
+    (r) =>
+      JSON.stringify([
+        r.model ?? "Unknown",
+        r.pricing_gap || "No stored estimate",
+      ]),
+  )
+    .map(([, items]) => ({
+      model: items[0].model ?? "Unknown",
+      reason: items[0].pricing_gap || "No stored estimate",
+      rows: items,
+      measured: tokens(items),
+    }))
+    .sort((a, b) => b.rows.length - a.rows.length);
+}
+
 export function coverage(rows: Row[]) {
   const complete = rows.filter(
     (r) =>

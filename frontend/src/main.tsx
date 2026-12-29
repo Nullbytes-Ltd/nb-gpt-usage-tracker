@@ -41,6 +41,7 @@ import {
   type WindowSample,
   type Activity,
   coverage,
+  pricingGaps,
 } from "./insights";
 
 type Budget = {
@@ -53,6 +54,12 @@ type Budget = {
   status: string;
 };
 type Data = {
+  refresh?: {
+    running: boolean;
+    completed: string | null;
+    success: string | null;
+    issues: string[];
+  } | null;
   activity?: Activity[];
   history?: WindowSample[];
   diagnostics?: Diagnostics;
@@ -63,6 +70,7 @@ type Data = {
   reports?: {
     state: string;
     sync?: SyncStatus;
+    folder_health?: { checked: string | null; success: string | null } | null;
     conflicts?: Conflict[];
     price_conflicts?: number;
     name: string;
@@ -263,6 +271,27 @@ function GlobalUsage({
           </details>
         )}
       </section>
+      {reports?.folder_health && (
+        <section className="tc-health">
+          <div className="line">
+            <h2>Shared folder</h2>
+            <strong>{reports.state}</strong>
+          </div>
+          <p>
+            {reports.peers.length} remote reports · Last check{" "}
+            {reports.folder_health.checked
+              ? new Date(reports.folder_health.checked).toLocaleString()
+              : "pending"}
+          </p>
+          <small>
+            Last successful folder read ·{" "}
+            {reports.folder_health.success
+              ? new Date(reports.folder_health.success).toLocaleString()
+              : "None this run"}
+            . Folder reads cannot confirm delivery to another computer.
+          </small>
+        </section>
+      )}
       {reports?.sync && (
         <SyncPanel
           status={reports.sync}
@@ -376,7 +405,9 @@ function GlobalUsage({
                 const s = sessionStats(d.rows);
                 return [
                   label(d),
-                  new Date(d.updated).toLocaleString(),
+                  d.updated
+                    ? new Date(d.updated).toLocaleString()
+                    : "No report yet",
                   fmt(s.total),
                   usd(s.estimate),
                 ];
@@ -569,6 +600,7 @@ function App() {
   const latest = useRef<Data | null>(null);
   const seq = useRef(0);
   const pending = useRef(false);
+  const [manual, setManual] = useState(false);
   const [data, set] = useState<Data | undefined>(sample),
     [page, go] = useState(
       new URLSearchParams(location.search).get("global") === "1" ? 7 : 0,
@@ -580,7 +612,12 @@ function App() {
     [error, fail] = useState(""),
     [token, login] = useState(""),
     [agent, choose] = useState("");
-  async function load(demo = false, body?: object, bearer = token) {
+  async function load(
+    demo = false,
+    body?: object,
+    bearer = token,
+    force = false,
+  ) {
     const request = ++seq.current;
     pending.current = true;
     try {
@@ -588,6 +625,15 @@ function App() {
         Authorization: "Bearer " + bearer,
         "Content-Type": "application/json",
       };
+      if (force && !demo && latest.current?.refresh) {
+        const started = await fetch("/api/refresh", {
+          method: "POST",
+          headers,
+          redirect: "error",
+          body: "{}",
+        });
+        if (!started.ok) throw Error("Could not start refresh. Try again.");
+      }
       const query = "?demo_mode=" + demo;
       if (
         body &&
@@ -670,11 +716,14 @@ function App() {
   useEffect(() => {
     if (!data || sample || data.demo) return;
     if (page === 7 && !pending.current) load(false);
-    const next = window.setInterval(() => {
-      if (!pending.current && !document.hidden) load(false);
-    }, 5000);
+    const next = window.setInterval(
+      () => {
+        if (!pending.current && !document.hidden) load(false);
+      },
+      data.refresh?.running ? 800 : 5000,
+    );
     return () => window.clearInterval(next);
-  }, [data?.demo, token, page]);
+  }, [data?.demo, token, page, data?.refresh?.running]);
   if (!data)
     return (
       <main>
@@ -699,6 +748,16 @@ function App() {
     );
   const { events, budgets, charges, limits, now, demo, account } = data;
   const activity = account?.daily ?? [];
+  const refreshing = manual || !!data.refresh?.running;
+  const refreshNow = async () => {
+    if (refreshing) return;
+    setManual(true);
+    try {
+      await load(demo, undefined, token, true);
+    } finally {
+      setManual(false);
+    }
+  };
   const peak = Math.max(1, ...activity.map((d) => d.tokens));
   const today = localDay(now, data.timezone);
   const endDay = page === 4 ? now.slice(0, 10) : today;
@@ -879,7 +938,7 @@ function App() {
           );
         })}
         <footer>
-          <small>Token Cat</small>v0.5.0
+          <small>Token Cat</small>v0.5.1
         </footer>
       </aside>
       <main>
@@ -905,12 +964,33 @@ function App() {
                   {demo ? "Exit demo" : "View demo"}
                 </button>
                 {!demo && (
-                  <small>
-                    5s refresh · {new Date(now).toLocaleTimeString()} local
+                  <small className="tc-last" role="status">
+                    {refreshing
+                      ? "Refreshing…"
+                      : "Dashboard · " + new Date(now).toLocaleTimeString()}
+                    {data.refresh?.success && (
+                      <span>
+                        Last successful refresh ·{" "}
+                        {new Date(data.refresh.success).toLocaleString()}
+                      </span>
+                    )}
                   </small>
                 )}
-                <button aria-label="Refresh" onClick={() => load(demo)}>
-                  <RefreshCw size={16} />
+                <button
+                  aria-label="Refresh"
+                  aria-busy={refreshing}
+                  disabled={refreshing}
+                  title={
+                    demo
+                      ? "Reload demo"
+                      : "Refresh configured sessions, Codex account and sharing"
+                  }
+                  onClick={refreshNow}
+                >
+                  <RefreshCw
+                    className={refreshing ? "tc-spin" : ""}
+                    size={16}
+                  />
                 </button>
               </>
             )}
@@ -921,6 +1001,12 @@ function App() {
           </div>
         </header>
         {error && <p role="alert">{error}</p>}
+        {!!data.refresh?.issues.length && (
+          <p role="alert">
+            Last manual refresh incomplete · {data.refresh.issues.join(", ")}.
+            Some values may be from an earlier check.
+          </p>
+        )}
         <div className="line title">
           <h1>{pages[page]}</h1>
           {(page < 5 || page === 8) && (
@@ -1136,6 +1222,37 @@ function App() {
         )}
         {page === 4 && (
           <>
+            <section className="tc-pricing">
+              <h2>Estimate coverage</h2>
+              <p>
+                {fmt(priced.length)} of {fmt(rows.length)} records priced ·{" "}
+                {fmt(coverage(rows).pricedTokens)} of{" "}
+                {fmt(coverage(rows).total)} measured tokens covered
+              </p>
+              <progress
+                aria-label="Records with estimates"
+                value={priced.length}
+                max={Math.max(1, rows.length)}
+              />
+              {rows.length > priced.length && (
+                <>
+                  <p>
+                    Unpriced usage still counts toward tokens. Its cost is
+                    unknown and excluded from estimated totals. Reported API
+                    charges stay separate.
+                  </p>
+                  <Table
+                    heads={["Model", "Reason", "Records", "Measured tokens"]}
+                    rows={pricingGaps(rows).map((g) => [
+                      open(g.model, g.rows),
+                      g.reason,
+                      fmt(g.rows.length),
+                      fmt(g.measured),
+                    ])}
+                  />
+                </>
+              )}
+            </section>
             <section>
               <h2>{period} costs · UTC period start</h2>
               <Table

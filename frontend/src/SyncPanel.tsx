@@ -1,3 +1,4 @@
+import { relayStatus, syncTotals } from "./health";
 import { useState } from "react";
 import { Link2, Copy, ShieldCheck, Database } from "lucide-react";
 import type { Row } from "./stats";
@@ -12,6 +13,10 @@ type Link = {
   state: string;
   expires: number | null;
   contact: string | null;
+  checked?: string | null;
+  last_received?: string | null;
+  acknowledged?: number;
+  waiting?: number | null;
   error: string | null;
   pending: number;
   history: boolean;
@@ -49,6 +54,10 @@ export function SyncPanel({
   refresh,
   folder,
 }: { status: SyncStatus; folder: boolean } & Common) {
+  const now = Date.now();
+  const totals = syncTotals(status.links, now);
+  const moment = (at?: string | null) =>
+    at ? new Date(at).toLocaleString() : "—";
   const [mode, setMode] = useState(""),
     [invitation, setInvitation] = useState(""),
     [busy, setBusy] = useState(false),
@@ -112,6 +121,28 @@ export function SyncPanel({
         Share measured Codex sessions with a trusted profile. Your widget and
         budgets stay personal.
       </p>
+      {status.links.length > 0 && (
+        <div className="tc-health">
+          <div className="tc-health-grid" aria-label="Sync health">
+            <div>
+              <small>Linked devices</small>
+              <strong>{totals.linked}</strong>
+            </div>
+            <div>
+              <small>Batches awaiting receipt</small>
+              <strong>{totals.pending}</strong>
+            </div>
+            <div>
+              <small>Need attention</small>
+              <strong>{totals.issues}</strong>
+            </div>
+          </div>
+          <small>
+            Relay contact confirms your connection. The other computer may be
+            offline. Each batch contains up to 128 records.
+          </small>
+        </div>
+      )}
       {folder && (
         <p>
           Folder sharing is also enabled. Turn it off in Codex account &amp;
@@ -323,6 +354,38 @@ export function SyncPanel({
           <small>
             {l.relay} · {l.link.slice(0, 8)}
           </small>
+          <div className="tc-health">
+            <strong
+              className={
+                l.error || relayStatus(l, now) === "Check overdue"
+                  ? "tc-caution"
+                  : "tc-ok"
+              }
+            >
+              {relayStatus(l, now)}
+            </strong>
+            <div>
+              Last attempt · {moment(l.checked)}
+              <br />
+              Last relay contact · {moment(l.contact)}
+            </div>
+            {l.state === "Linked" && (
+              <>
+                <div>Latest report received · {moment(l.last_received)}</div>
+                <div>
+                  {l.acknowledged ?? 0} acknowledged batches · {l.pending}{" "}
+                  awaiting receipt
+                  {l.waiting != null &&
+                    " · " +
+                      l.waiting.toLocaleString() +
+                      " records waiting to send"}
+                </div>
+                <small>
+                  {l.history ? "Including history" : "New activity only"}
+                </small>
+              </>
+            )}
+          </div>
           {l.words && (
             <>
               <p>
@@ -349,13 +412,6 @@ export function SyncPanel({
             <p>
               Complete pairing by{" "}
               {new Date(l.expires * 1000).toLocaleTimeString()} local time.
-            </p>
-          )}
-          {l.contact && (
-            <p>
-              Last relay check {new Date(l.contact).toLocaleString()} ·{" "}
-              {l.pending} batches awaiting confirmation ·{" "}
-              {l.history ? "Including history" : "New activity only"}
             </p>
           )}
           {l.error && <p role="alert">{l.error}</p>}

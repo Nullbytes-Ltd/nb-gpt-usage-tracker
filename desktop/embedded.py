@@ -41,6 +41,8 @@ class Local:
         self.options = options or {}
         self.account = {"state": "Connecting"}
         self.end_poll = threading.Event()
+        self.account_lock = threading.Lock()
+        self.account_checked = 0
         path.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.lock = QLockFile(str(path / "tracker.lock"))
         self.lock.setStaleLockTime(0)
@@ -58,8 +60,11 @@ class Local:
             self.close()
             raise
 
-    def poll(self):
-        while not self.end_poll.is_set():
+    def read_profile(self):
+        requested = time.monotonic()
+        with self.account_lock:
+            if self.end_poll.is_set() or self.account_checked >= requested:
+                return
             try:
                 profile = read_account(
                     self.end_poll, self.options.get("cli", ""), self.profile_salt
@@ -72,14 +77,44 @@ class Local:
                     self.account_windows(profile)
                     self.account = profile
             except FileNotFoundError:
-                self.account = {"state": "Codex executable not found"}
+                self.account = {**self.account, "state": "Codex executable not found"}
             except Exception:
-                self.account = {"state": "Unavailable · retrying"}
+                self.account = {**self.account, "state": "Unavailable · retrying"}
+            self.account_checked = time.monotonic()
+
+    def manual_refresh(self, events):
+        issues = []
+        # The worker is separate from the UI and normal dashboard reads.
+        # Finish a prior pass before starting one with the newly scanned events.
+        transport = self.sync or self.sharing
+        worker = transport.force(events) if transport else None
+        if self.options.get("account"):
+            self.read_profile()
+            if self.account.get("state") != "Connected":
+                issues.append("Codex account")
+        if worker:
+            worker.join(35)
+            if worker.is_alive():
+                issues.append("Token Cat Sync" if self.sync else "Shared folder")
+                return issues
+            if self.sync and (
+                self.sync.issue or any(l["error"] for l in self.sync.status.values())
+            ):
+                issues.append("Token Cat Sync")
+            if self.sharing and self.sharing.result["state"] != "Sharing on":
+                issues.append("Shared folder")
+        return issues
+
+    def poll(self):
+        while not self.end_poll.is_set():
+            self.read_profile()
             # Refresh shortly after a provider window expires, even between polls.
             now = datetime.now(UTC)
             delays = [
                 (datetime.fromisoformat(w["reset"]) - now).total_seconds() + 1
                 for w in self.account.get("windows", [])
+                if self.account.get("state") == "Connected"
+                and datetime.fromisoformat(w["reset"]) > now
             ]
             self.end_poll.wait(max(1, min([300, *delays])))
 
@@ -123,6 +158,7 @@ class Local:
             desktop_router=router,
             reports=lambda events: combined(events, self.sharing, self.sync),
             on_poll=refresh,
+            on_refresh=self.manual_refresh,
             timezone=self.options.get("timezone", ""),
             sessions=sessions if self.codex else "",
             extra=self.options.get("folders", []),

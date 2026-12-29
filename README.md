@@ -10,6 +10,15 @@ See how many tokens you’ve used on this computer, check your Codex allowance, 
 
 *Screens use sample data. The setup screens are from v0.5.0 and some dashboard examples show v0.3.1. The setup dialogs below were captured on Windows. The same settings are available on Mac, except for WSL.*
 
+## What's new in the v0.5.1 source
+
+- **Refresh** in the widget, tray, menu bar or dashboard checks enabled session folders, Codex allowances and the selected sharing method. The icon spins while it works. Hover over the widget button or check the dashboard for the last successful refresh time.
+- **Cost breakdown** shows how many measured tokens have an estimate. Select an unpriced model to investigate the missing inputs or rate. Token Cat keeps `codex-auto-review` unpriced without a verified rate. No subscription charge is inferred.
+- **Global usage** shows how recently the shared folder was read or when each linked device last exchanged data through Token Cat Sync. A reachable relay alone cannot tell you if the other laptop is online.
+- Relay operators can [enable AWS availability, error and $2 monthly cost alerts](docs/sync.md#optional-relay-monitoring). These are off by default.
+
+The download link points to the latest published release. The source branch can be ahead of it.
+
 ## Install Token Cat
 
 Open the [latest release](https://github.com/Nullbytes-Ltd/token-cat/releases/latest) and expand **Assets**. Choose **one** file by its ending. You can ignore the source code archives.

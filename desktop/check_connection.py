@@ -22,6 +22,115 @@ def wait():
         time.sleep(0.01)
 
 
+def check_manual_refresh(app):
+    import tempfile
+    from datetime import UTC, datetime, timedelta
+    from pathlib import Path
+    from unittest.mock import patch
+    from PySide6.QtTest import QTest
+    from PySide6.QtCore import Qt
+    import httpx
+
+    def until(done):
+        end = time.monotonic() + 15
+        while not done():
+            app.processEvents()
+            if time.monotonic() > end:
+                raise TimeoutError("Manual refresh did not complete")
+            time.sleep(0.01)
+
+    calls = []
+
+    def profile(*args):
+        calls.append(True)
+        now = datetime.now(UTC)
+        return dict(
+            state="Connected",
+            windows=[
+                dict(
+                    source="Codex account",
+                    window="Weekly",
+                    observed=now.isoformat(),
+                    reset=(now + timedelta(days=1)).isoformat(),
+                    used_percent=10 * len(calls),
+                )
+            ],
+        )
+
+    with (
+        tempfile.TemporaryDirectory() as temp,
+        patch.dict(
+            os.environ,
+            {
+                "NB_DATA_DIR": temp,
+                "TRACKER_URL": "",
+                "NB_OPENAI_ADMIN_KEY": "",
+                "NB_CODEX_SESSIONS": "",
+            },
+        ),
+        patch("embedded.read_account", side_effect=profile),
+    ):
+        root = Path(temp)
+        (root / "codex.enabled").write_bytes(b"no")
+        (root / "sources.json").write_text('{"account":true}')
+        t = Tracker()
+        t.timer.stop()
+        try:
+            until(
+                lambda: t.reply is None and t.local.account.get("state") == "Connected"
+            )
+            with httpx.Client(
+                base_url=t.base,
+                trust_env=False,
+                headers={"Authorization": "Bearer " + t.key},
+            ) as client:
+                assert (
+                    client.post(
+                        "/api/refresh", headers={"Origin": "https://unrelated.example"}
+                    ).status_code
+                    == 403
+                )
+                row = dict(
+                    id="manual",
+                    model="gpt-5-mini",
+                    at=datetime.now(UTC).isoformat(),
+                    execution="one",
+                    project="example",
+                    agent="worker",
+                    usage=dict(prompt_tokens=70, completion_tokens=10),
+                )
+                client.post("/api/openai", json=row).raise_for_status()
+                button = t.widget.refresh_button
+                QTest.mouseClick(button, Qt.LeftButton)
+                assert not button.isEnabled() and not t.refresh_action.isEnabled()
+                button.click()
+                until(lambda: t.reply is None and button.isEnabled())
+                assert (
+                    t.widget.data["tokens"] == 80 and t.widget.data["remaining"] == 80
+                )
+                assert len(calls) == 2 and t.widget.data["last_success"]
+                assert not t.widget.data["issues"]
+                assert not t.widget.grab().isNull()
+                t.refresh_action.trigger()
+                until(lambda: t.reply is None and button.isEnabled())
+                assert len(calls) == 3 and t.widget.data["remaining"] == 70
+                assert t.widget.data["tokens"] == 80
+                # Demo refresh never wakes the account or real collectors.
+                t.demoBox.setChecked(True)
+                t.connect()
+                until(lambda: t.reply is None)
+                t.refresh_action.trigger()
+                until(lambda: t.reply is None and button.isEnabled())
+                assert len(calls) == 3 and t.widget.data["demo"]
+        finally:
+            t.tray.hide()
+            t.widget.hide()
+            t.stop()
+    print(
+        "Manual widget and tray refresh, allowance, origin guard, demo isolation passed"
+    )
+
+
 if __name__ == "__main__":
     import faulthandler
 
@@ -107,6 +216,7 @@ if __name__ == "__main__":
     assert "Offline" in widget.status.text() and not widget.metrics[0].isVisible()
     assert widget.widget.data is None
     widget.tray.hide()
+    check_manual_refresh(app)
     faulthandler.cancel_dump_traceback_later()
     del api, server, thread
     import gc

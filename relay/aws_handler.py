@@ -49,6 +49,17 @@ store = Dynamo()
 
 
 def handle(event, context):
+    if event.get("routeKey") == "GET /health":
+        # No link identifiers or user data. Check a reserved, non-link key.
+        store.read("health")
+        return {
+            "statusCode": 200,
+            "headers": {
+                "cache-control": "no-store",
+                "content-type": "application/json",
+            },
+            "body": '{"ok":true}',
+        }
     try:
         body = event.get("body") or ""
         if event.get("isBase64Encoded"):

@@ -63,7 +63,10 @@ class Tracker:
         self.menu.addSeparator()
         self.notices = [self.label() for _ in range(10)]
         self.menu.addSeparator()
-        self.widget = Meter(self.dashboard, self.refresh, self.configure)
+        self.widget = Meter(self.dashboard, self.manual_refresh, self.configure)
+        self.follow = QTimer()
+        self.follow.setSingleShot(True)
+        self.follow.timeout.connect(self.refresh)
         self.visibility = self.menu.addAction("Show Token Cat", self.toggle_widget)
         self.pin_action = self.menu.addAction(
             "Keep above other windows", self.widget.toggle_pin
@@ -75,7 +78,7 @@ class Tracker:
         self.login_action.triggered.connect(self.change_login)
         self.menu.aboutToShow.connect(self.sync_menu)
         self.menu.addAction("Open dashboard", self.dashboard)
-        self.menu.addAction("Refresh now", self.refresh)
+        self.refresh_action = self.menu.addAction("Refresh now", self.manual_refresh)
         self.menu.addAction("Connection…", self.configure)
         self.share_action = self.menu.addAction(
             "Sharing && sync…", lambda: self.choose_sharing(False)
@@ -305,6 +308,8 @@ class Tracker:
         if self.reply is not None:
             old, self.reply = self.reply, None
             old.abort()
+        self.follow.stop()
+        self.busy(False)
         self.base, self.key, self.demo = base, key, self.demoBox.isChecked()
         self.cursor = None
         self.events = {}
@@ -323,12 +328,28 @@ class Tracker:
         for item in self.metrics + self.notices:
             item.setVisible(False)
 
-    def refresh(self):
+    def busy(self, active):
+        self.refresh_action.setEnabled(not active)
+        self.refresh_action.setText("Refreshing…" if active else "Refresh now")
+        self.widget.set_refreshing(active)
+
+    def manual_refresh(self):
+        if not self.refresh_action.isEnabled():
+            return
+        self.busy(True)
+        if self.reply is not None:
+            old, self.reply = self.reply, None
+            old.abort()
+        self.refresh(manual=not self.demo)
+
+    def refresh(self, manual=False):
         if self.reply is not None:
             return
         req = QNetworkRequest(
             QUrl(
-                self.base
+                self.base + "/api/refresh"
+                if manual
+                else self.base
                 + "/api/dashboard?widget=true"
                 + (
                     "&demo_mode=true"
@@ -346,18 +367,24 @@ class Tracker:
         req.setTransferTimeout(10000)
         if self.key:
             req.setRawHeader(b"Authorization", ("Bearer " + self.key).encode())
-        reply = self.net.get(req)
+        if manual:
+            req.setHeader(QNetworkRequest.ContentTypeHeader, "application/json")
+        reply = self.net.post(req, b"{}") if manual else self.net.get(req)
         self.reply = reply
-        reply.finished.connect(lambda: self.finish(reply))
+        reply.finished.connect(lambda: self.finish(reply, manual))
 
-    def finish(self, reply):
+    def finish(self, reply, manual=False):
         reply.deleteLater()
         if self.reply is not reply:
             return
         self.reply = None
         code = reply.attribute(QNetworkRequest.HttpStatusCodeAttribute)
         try:
-            if code != 200:
+            if manual and (code == 202 or (not self.local and code in (404, 405))):
+                # Older standalone servers only support the dashboard read.
+                self.refresh()
+                return
+            if code != 200 or manual:
                 raise ValueError()
             response = json.loads(bytes(reply.readAll()))
             self.events = merge_events(self.events, response)
@@ -367,9 +394,13 @@ class Tracker:
             if data["demo"] is not self.demo:
                 raise ValueError()
             self.display(data)
+            self.busy(data["refreshing"])
+            if data["refreshing"]:
+                self.follow.start(750)
             if self.submitted:
                 self.dialog.hide()
         except (ValueError, TypeError, KeyError, AttributeError, OverflowError):
+            self.busy(False)
             self.offline(
                 "Tracker token required or rejected"
                 if code in (401, 403)
@@ -387,7 +418,9 @@ class Tracker:
         alerts = data["alerts"]
         prefix = "DEMO · " if self.demo else ""
         title = prefix + "Today · " + data["stamp"]
-        self.status.setText(title)
+        self.status.setText(
+            title + (" · Check " + ", ".join(data["issues"]) if data["issues"] else "")
+        )
         self.message.setText(
             "Built-in tracker ready · Choose your data source and click Connect."
             if self.local

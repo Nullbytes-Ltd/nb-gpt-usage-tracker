@@ -105,6 +105,8 @@ class Exchange:
         self.crypto = AESGCM(bytes.fromhex(config["code"]))
         self.prefix = "token-cat-v1-" + digest(config["code"])[:16] + "-"
         self.path = self.folder / (self.prefix + self.device + ".tcusage")
+        self.checked = None
+        self.last_success = None
         self.last = None
         self.parts = {}
         self.result = {"state": "Connecting", "peers": []}
@@ -112,6 +114,23 @@ class Exchange:
         self.next = 0
         self.worker = None
         self.closed = False
+
+    def force(self, events):
+        with self.lock:
+            if self.closed:
+                return
+            previous = self.worker
+
+            def run():
+                if previous:
+                    previous.join()
+                if not self.closed:
+                    self.refresh(events)
+
+            self.next = time.monotonic() + 30
+            self.worker = threading.Thread(target=run, daemon=True)
+            self.worker.start()
+            return self.worker
 
     def snapshot(self, events):
         with self.lock:
@@ -134,11 +153,16 @@ class Exchange:
     def refresh(self, events):
         try:
             self.result = self.exchange(events)
+            if self.result["state"] == "Sharing on":
+                self.last_success = datetime.now(UTC).isoformat()
         except Exception:
             self.result = {
                 "state": "Folder offline · cached reports",
                 "peers": self.result["peers"],
             }
+
+        finally:
+            self.checked = datetime.now(UTC).isoformat()
 
     def _publish(self, path, doc, limit):
         nonce = secrets.token_bytes(12)
@@ -333,6 +357,9 @@ def combined(events, exchange, sync=None):
         state = "Token Cat Sync" + (" + " + state if exchange else "")
     return dict(
         state=state,
+        folder_health=dict(checked=exchange.checked, success=exchange.last_success)
+        if exchange
+        else None,
         name=name,
         local=filtered[0],
         peers=[dict(p, rows=filtered[i + 1]) for i, p in enumerate(peers)],

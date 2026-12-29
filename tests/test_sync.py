@@ -58,6 +58,9 @@ def test_exchange(tmp_path):
     rows = [event(i) for i in range(730)]
     a.tick(rows)
     assert a.status[k]["pending"] == 4
+    assert a.status[k]["waiting"] == 730 - 4 * 128
+    assert a.status[k]["checked"] and a.status[k]["contact"]
+    assert a.status[k]["last_received"] is None
     with sqlite3.connect(tmp_path / "relay.db") as db:
         raw = db.execute("select body from links").fetchone()[0]
         assert all(
@@ -78,6 +81,8 @@ def test_exchange(tmp_path):
     assert len(report["conflicts"]) == 1
     assert len(report["local"]) == 729 and report["peers"][0]["rows"] == []
     assert a.status[k]["pending"] == 0
+    assert a.status[k]["waiting"] == 0 and a.status[k]["acknowledged"] == 6
+    assert b.status[k]["last_received"]
     assert len(combined([event(2, 20), event(0)], None, b)["conflicts"]) == 1
     a.control("remove", link=k)
     assert not a.peers
@@ -195,3 +200,23 @@ def test_expired_invite(tmp_path):
         y.control("join", name="B", invitation=invite)
     x.tick([])
     assert not x.status
+
+
+def test_force_bypasses_interval_and_recovers(tmp_path):
+    a, b, k, _ = setup_pair(tmp_path)
+    try:
+        a.next = float("inf")
+        a.snapshot([event(1)])
+        assert not a.worker
+        a.force([event(1)])
+        a.worker.join(5)
+        b.force([])
+        b.worker.join(5)
+        assert len(b.peers[0]["rows"]) == 1
+        assert b.status[k]["last_received"]
+        a.force([event(1)])
+        a.worker.join(5)
+        assert not a.status[k]["pending"]
+    finally:
+        a.close()
+        b.close()

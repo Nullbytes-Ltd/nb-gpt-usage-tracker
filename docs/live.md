@@ -1,4 +1,10 @@
-# Live telemetry · v0.2.0
+# Live telemetry
+
+## Refresh on demand
+
+Send `POST /api/refresh` with the same bearer token as the dashboard and no body. A 202 response starts a background pass or joins the active one. Read `GET /api/dashboard` and check `refresh.running` until false. `completed` identifies the latest attempt, `success` the last complete pass, and `issues` the names of sources that failed. Timestamps are ISO 8601 UTC and stay null until available. Status resets with the process. Demo dashboards return a null refresh status and only reload sample data.
+
+Refresh scans enabled local session folders incrementally. Desktop mode also requests Codex account windows if enabled and triggers the selected sharing method. It cannot force another device to upload or make a provider write logs sooner. Billing imports retain their own schedule. Refresh does not start a historical backfill.
 
 ## Start with local Codex data
 

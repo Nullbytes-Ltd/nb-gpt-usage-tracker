@@ -20,6 +20,7 @@ export type Row = {
   effort: string | null;
   estimate: number | null;
   version: string | null;
+  pricing_gap?: string;
 };
 export type SharedEvent = [
   string,
@@ -32,7 +33,7 @@ export type SharedEvent = [
 export type Report = {
   name: string;
   device: string;
-  updated: string;
+  updated: string | null;
   rows: SharedEvent[];
 };
 export function sessionStats(rows: SharedEvent[]) {

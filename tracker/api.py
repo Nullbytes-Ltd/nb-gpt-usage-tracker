@@ -15,6 +15,7 @@ from sqlalchemy.exc import IntegrityError
 
 from .domain import Budget, Charge, Event, Limit, OpenAI, prices
 from .mock import demo
+from .refresh import Refresh
 from .feed import Feed, mark, revision_table
 
 schema = MetaData()
@@ -77,6 +78,7 @@ def create(
     account=None,
     reports=None,
     on_poll=None,
+    on_refresh=None,
     timezone=None,
 ):
     zone_name = timezone if timezone is not None else os.getenv("TRACKER_TIMEZONE", "")
@@ -98,13 +100,18 @@ def create(
             batch=transaction,
         )
         app.state.backfill = shutdown.backfill
+        app.state.refresh = Refresh(
+            shutdown.refresh,
+            (lambda: on_refresh(feed.read(None, True)[0])) if on_refresh else None,
+        )
         try:
             yield
         finally:
+            app.state.refresh.close()
             shutdown()
             db.dispose()
 
-    app = FastAPI(title="Token Cat", version="0.5.0", lifespan=lifespan)
+    app = FastAPI(title="Token Cat", version="0.5.1", lifespan=lifespan)
     if desktop_router is not None:
         app.include_router(desktop_router)
     db = create_engine(url or os.getenv("DATABASE_URL", "sqlite:///usage.db"))
@@ -302,6 +309,16 @@ def create(
                 )
             return {"status": "Running"}
 
+    @app.post("/api/refresh", dependencies=auth, status_code=202)
+    def refresh_sources(request: Request):
+        if desktop_router is not None and request.headers.get(
+            "origin", str(request.base_url).rstrip("/")
+        ) != str(request.base_url).rstrip("/"):
+            raise HTTPException(403, "Use the local dashboard.")
+        if not hasattr(app.state, "refresh"):
+            raise HTTPException(503, "Tracker is starting.")
+        return app.state.refresh.start()
+
     @app.get("/api/dashboard", dependencies=auth)
     def dashboard(
         demo_mode: bool = False,
@@ -309,6 +326,9 @@ def create(
         widget: bool = False,
         include_reports: bool = True,
     ):
+        # Read status before the feed so "finished" always includes committed events.
+        refresh = getattr(app.state, "refresh", None)
+        refresh_status = refresh.status if refresh and not demo_mode else None
         now = datetime.now(UTC)
         if demo_mode:
             with db.connect() as conn:
@@ -339,6 +359,7 @@ def create(
             ]
         return dict(
             now=now,
+            refresh=refresh_status,
             account=profile,
             reports=reports(events)
             if reports and include_reports and not widget and not demo_mode

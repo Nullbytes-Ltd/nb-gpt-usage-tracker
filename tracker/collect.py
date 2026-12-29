@@ -425,14 +425,19 @@ def start(
     stop = threading.Event()
     threads = []
 
+    def attempt(name, callback):
+        try:
+            callback()
+            status[name] = "Active · " + datetime.now(UTC).strftime("%H:%M UTC")
+            return True
+        except Exception as exc:
+            status[name] = "Retrying · " + type(exc).__name__
+            return False
+
     def repeat(name, interval, callback):
         def loop():
             while not stop.is_set():
-                try:
-                    callback()
-                    status[name] = "Active · " + datetime.now(UTC).strftime("%H:%M UTC")
-                except Exception as exc:
-                    status[name] = "Retrying · " + type(exc).__name__
+                attempt(name, callback)
                 stop.wait(interval)
 
         status[name] = "Starting"
@@ -444,6 +449,7 @@ def start(
     guard = threading.RLock()
 
     monitors = []
+    scans = []
 
     def monitor(name, path, wsl=False):
         logs = LocalLogs(path, checkpoints, batch)
@@ -457,6 +463,7 @@ def start(
                 logs.scan(ingest, limit, stop, remember, activity)
 
         monitors.append((logs, remember))
+        scans.append((name, scan))
         repeat(name, 5, scan)
 
     if root:
@@ -532,5 +539,15 @@ def start(
         for t in threads:
             t.join(2)
 
+    # Explicit, incremental scans only. Backfills and paid billing API calls keep
+    # their own triggers. The same guard protects checkpoints on every path.
+    def refresh():
+        return [
+            name
+            for name, scan in scans
+            if not stop.is_set() and not attempt(name, scan)
+        ]
+
+    shutdown.refresh = refresh
     shutdown.backfill = backfill
     return shutdown

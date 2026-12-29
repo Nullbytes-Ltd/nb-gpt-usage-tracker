@@ -20,6 +20,35 @@ Period = Literal["daily", "weekly", "monthly"]
 prices = json.loads(Path(__file__).with_name("prices.json").read_text())
 
 
+def pricing_gap(row):
+    """Explain a missing snapshot without rewriting its historical valuation."""
+    if row.get("estimate") is not None:
+        return None
+    if row.get("quality") == "unavailable":
+        return "Usage unavailable"
+    model = row.get("model")
+    if not model:
+        return "Model not reported"
+    rates = [p for p in prices if model in p["models"]]
+    if not rates:
+        if model == "codex-auto-review":
+            return "Codex auto-review has no verified API rate"
+        return "No registered model rate"
+    effective = [p for p in rates if p["from"] <= row["at"][:10]]
+    if not effective:
+        return "No rate for this date"
+    if row.get("input") is None or row.get("output") is None:
+        return "Input or output missing"
+    if row.get("cached") is None:
+        return "Cached input missing"
+    if (
+        "long" in max(effective, key=lambda p: p["from"])
+        and row.get("cache_write") != 0
+    ):
+        return "Cache writes unknown or unsupported"
+    return "No stored estimate"
+
+
 class Record(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
