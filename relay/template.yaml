@@ -1,6 +1,7 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
 Description: Token Cat Sync private relay
+# Set the root stack tag TokenCatRelay=<stack name> in the deployment options.
 Parameters:
   CreationKeyHash:
     Type: String
@@ -56,6 +57,7 @@ Resources:
     Properties:
       Tags:
         TokenCatRelay: !Ref AWS::StackName
+      PropagateTags: true
       Runtime: python3.13
       Handler: index.handle
       InlineCode: |
@@ -111,6 +113,7 @@ Resources:
     Properties:
       Tags:
         TokenCatRelay: !Ref AWS::StackName
+      PropagateTags: true
       Runtime: python3.13
       Handler: index.handle
       MemorySize: 128
@@ -126,13 +129,29 @@ Resources:
             with urllib.request.urlopen(target, timeout=10) as res:
                 if res.url != target or res.status != 200 or json.loads(res.read(256)) != {"ok": True}:
                     raise RuntimeError("Unexpected relay response")
-      Events:
-        Heartbeat:
-          Type: Schedule
-          Properties:
-            Schedule: rate(5 minutes)
       EventInvokeConfig:
         MaximumRetryAttempts: 0
+  # SAM does not propagate function tags to Schedule rules. Preserve the
+  # generated logical IDs and target ID when managing this rule explicitly.
+  ProbeHeartbeat:
+    Type: AWS::Events::Rule
+    Condition: Monitoring
+    Properties:
+      ScheduleExpression: rate(5 minutes)
+      Targets:
+        - Arn: !GetAtt Probe.Arn
+          Id: ProbeHeartbeatLambdaTarget
+      Tags:
+        - Key: TokenCatRelay
+          Value: !Ref AWS::StackName
+  ProbeHeartbeatPermission:
+    Type: AWS::Lambda::Permission
+    Condition: Monitoring
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref Probe
+      Principal: events.amazonaws.com
+      SourceArn: !GetAtt ProbeHeartbeat.Arn
   ProbeLogs:
     Type: AWS::Logs::LogGroup
     Condition: Monitoring
@@ -146,6 +165,9 @@ Resources:
     Type: AWS::CloudWatch::Alarm
     Condition: Monitoring
     Properties:
+      Tags:
+        - Key: TokenCatRelay
+          Value: !Ref AWS::StackName
       AlarmDescription: Token Cat HTTPS and database check failed or stopped reporting.
       Namespace: AWS/Lambda
       MetricName: Errors
@@ -164,6 +186,9 @@ Resources:
     Type: AWS::CloudWatch::Alarm
     Condition: Monitoring
     Properties:
+      Tags:
+        - Key: TokenCatRelay
+          Value: !Ref AWS::StackName
       AlarmDescription: Token Cat API Gateway returned one or more server errors.
       Namespace: AWS/ApiGateway
       MetricName: 5xx
@@ -182,6 +207,9 @@ Resources:
     Type: AWS::Budgets::Budget
     Condition: CostWarning
     Properties:
+      ResourceTags:
+        - Key: TokenCatRelay
+          Value: !Ref AWS::StackName
       Budget:
         BudgetName: !Sub '${AWS::StackName}-relay-${AWS::Region}'
         BudgetType: COST

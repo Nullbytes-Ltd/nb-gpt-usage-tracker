@@ -10,7 +10,8 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
-      - run: pip install -r requirements-dev.txt 'moto[dynamodb]' cfn-lint
+      # SAM pins a different Pydantic series than the FastAPI application.
+      - run: pip install -r tests/requirements.txt 'moto[dynamodb]' cfn-lint PyYAML aws-sam-translator==1.118.0
       - run: python relay/build_template.py Token-Cat-Sync-AWS.yaml
       - run: cfn-lint Token-Cat-Sync-AWS.yaml
       - run: python -m pytest tests/test_relay_aws.py
