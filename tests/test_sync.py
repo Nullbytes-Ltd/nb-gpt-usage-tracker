@@ -1,11 +1,13 @@
-import sqlite3
 import json
+import sqlite3
+
 import pytest
 from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
-from relay.server import create
-from desktop.sync_client import Sync, RelayError, seal, unseal
+
 from desktop.sharing import combined
+from desktop.sync_client import RelayError, Sync, seal, unseal
+from relay.server import create
 
 ROOT = "https://test.example.org"
 ADMIN = "d" * 64
@@ -223,7 +225,7 @@ def test_force_bypasses_interval_and_recovers(tmp_path):
 
 
 def test_safe_preview_and_version_compatibility(tmp_path):
-    from desktop.sharing import simulate, versioned, peer_info, APP_VERSION
+    from desktop.sharing import APP_VERSION, peer_info, simulate, versioned
 
     assert simulate() == {"tokens": 120, "conflicts": 1, "duplicates": 1}
     label = "A" * 36
@@ -235,5 +237,198 @@ def test_safe_preview_and_version_compatibility(tmp_path):
     result = combined([event(1)], None, b)
     assert result["duplicates"] == 1 and not result["peers"][0]["rows"]
     assert result["peers"][0]["observed_days"] == ["2026-03-01"]
+    a.close()
+    b.close()
+
+
+def test_pause_during_send_survives_restart_and_replays_ledger(tmp_path, monkeypatch):
+    import time
+    from datetime import UTC, datetime
+    from types import SimpleNamespace
+
+    import httpx
+
+    import desktop.sync_client as client
+
+    a, b, k, _ = setup_pair(tmp_path)
+    reset = int(datetime(2027, 1, 1, tzinfo=UTC).timestamp())
+    now = reset - 1
+    monkeypatch.setattr(
+        client, "time", SimpleNamespace(time=lambda: now, monotonic=time.monotonic)
+    )
+    relay = a.client
+    requests = []
+
+    def interrupted(req):
+        action = json.loads(req.content)["action"]
+        requests.append(action)
+        if action == "poll":
+            return relay.post("/v1", headers=req.headers, content=req.content)
+        return httpx.Response(402, json={"error": "monthly_budget", "resume_at": reset})
+
+    a.client = httpx.Client(transport=httpx.MockTransport(interrupted))
+    a.tick([event(1)])
+    assert requests == ["poll", "send"]
+    assert a.status[k]["paused_until"] == reset and a.status[k]["pending"] == 1
+    assert a.status[k]["error"] is None
+    a.close()
+    a = Sync(
+        tmp_path / "a",
+        httpx.Client(transport=httpx.MockTransport(interrupted)),
+        a.vault,
+    )
+    rows = [event(i) for i in range(1, 151)]
+    a.tick(rows, manual=False)
+    a.force(rows).join(5)
+    assert a.status[k]["paused_until"] == reset and requests == ["poll", "send"]
+    a.client.close()
+    a.client = relay
+    now = reset
+    for _ in range(4):
+        a.tick(rows, manual=False)
+        b.tick([])
+    assert not a.status[k]["paused_until"] and a.status[k]["pending"] == 0
+    assert a.status[k]["acknowledged"] == 3
+    assert len(b.peers[0]["rows"]) == 150
+    assert a.status[k]["waiting"] == 0
+    a.close()
+    b.close()
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        {"error": "monthly_budget", "resume_at": 9999999999},
+        {"error": "other"},
+        {"error": "monthly_budget", "resume_at": "bad"},
+    ],
+)
+def test_unrecognized_402_cannot_set_a_pause(tmp_path, reply):
+    import httpx
+
+    a, b, k, _ = setup_pair(tmp_path)
+    a.client.close()
+    a.client = httpx.Client(
+        transport=httpx.MockTransport(lambda req: httpx.Response(402, json=reply))
+    )
+    a.tick([event(1)])
+    assert (
+        a.status[k]["error"]
+        and not a.status[k]["paused_until"]
+        and not a.status[k]["retry_at"]
+    )
+    a.close()
+    b.close()
+
+
+def test_folder_continues_during_one_sided_outage_and_deduplicates(tmp_path):
+    import httpx
+
+    from desktop.sharing import Exchange
+
+    pc, mac, k, _ = setup_pair(tmp_path)
+    opts = {"folder": str(tmp_path), "code": "d" * 64}
+    windows = Exchange(dict(opts, name="PC", device="a" * 32))
+    apple = Exchange(dict(opts, name="Mac", device="b" * 32))
+    rows = [dict(event(1), estimate=110), dict(event(2), estimate=370)]
+    mac_rows = [dict(event(3), estimate=100)]
+    pc.tick(rows[:1])
+    mac.tick(mac_rows)
+    pc.tick(rows[:1])
+    healthy = pc.client
+    calls = []
+
+    def outage(req):
+        calls.append(True)
+        return httpx.Response(503)
+
+    pc.client = httpx.Client(transport=httpx.MockTransport(outage))
+    pc.tick(rows, manual=False)
+    pc.tick(rows, manual=False)
+    assert pc.status[k]["retry_at"] and len(calls) == 1
+    windows.force(rows).join(5)
+    apple.force(mac_rows).join(5)
+    windows.force(rows).join(5)
+    for local, exchange, device in [(rows, windows, pc), (mac_rows, apple, mac)]:
+        report = combined(local, exchange, device)
+        assert (
+            report["folder_health"]["backup"]
+            and report["folder_health"]["reports"] == 1
+        )
+        assert report["duplicates"] == 1
+        unique = report["local"] + [row for p in report["peers"] for row in p["rows"]]
+        assert (
+            sum(r[3] + r[4] for r in unique) == 36 and sum(r[5] for r in unique) == 580
+        )
+    assert (
+        b"private" not in windows.path.read_bytes()
+        and b"fake" not in windows.path.read_bytes()
+    )
+    pc.client.close()
+    pc.client = healthy
+    pc.force(rows).join(5)
+    mac.tick(mac_rows)
+    pc.tick(rows)
+    assert not pc.status[k]["retry_at"] and not pc.status[k]["pending"]
+    report = combined(mac_rows, apple, mac)
+    assert report["duplicates"] == 2 and not report["conflicts"]
+    assert [(r["transport"], r["counted_elsewhere"]) for r in report["peers"]] == [
+        ("Folder", False),
+        ("Sync", True),
+    ]
+    assert sum(len(peer["rows"]) for peer in report["peers"]) == 2
+    assert len(mac.peers[0]["rows"]) == 2
+    for transport in (pc, mac, windows, apple):
+        transport.close()
+
+
+def test_folder_requires_explicit_consent_for_dual_sharing():
+    from desktop.sharing import configured_folder
+
+    previous = {"sharing": {"name": "saved"}}
+    assert configured_folder(previous) == previous["sharing"]
+    for enabled in (None, False, "false", 1):
+        assert (
+            configured_folder(dict(previous, sharing_mode="sync", drive_backup=enabled))
+            is None
+        )
+    assert (
+        configured_folder(dict(previous, sharing_mode="sync", drive_backup=True))
+        == previous["sharing"]
+    )
+    assert (
+        configured_folder(dict(previous, sharing_mode="local", drive_backup=True))
+        is None
+    )
+
+
+def test_resume_after_relay_packets_have_expired(tmp_path, monkeypatch):
+    import time
+    from types import SimpleNamespace
+
+    import desktop.sync_client as client
+    import relay.mailbox_api as mailbox
+
+    a, b, k, _ = setup_pair(tmp_path)
+    initial = [event(i) for i in range(160)]
+    a.tick(initial)
+    assert a.status[k]["pending"] == 2
+    # A quiet month can exceed the seven-day packet lifetime. The relay
+    # still has the pair, but must prune the old ciphertext on next poll.
+    now = time.time()
+    reset = now + 15 * 86400
+    clock = SimpleNamespace(time=lambda: now, monotonic=time.monotonic)
+    monkeypatch.setattr(mailbox, "time", clock)
+    monkeypatch.setattr(client, "time", clock)
+    with a.database() as db:
+        pair = a.pairs(db)[0]
+    a.error(pair, None, paused_until=reset)
+    all_rows = initial + [event(200)]
+    now = reset
+    for _ in range(4):
+        a.tick(all_rows, manual=False)
+        b.tick([])
+    assert a.status[k]["pending"] == 0 and not a.status[k]["paused_until"]
+    assert len(b.peers[0]["rows"]) == len(all_rows)
     a.close()
     b.close()

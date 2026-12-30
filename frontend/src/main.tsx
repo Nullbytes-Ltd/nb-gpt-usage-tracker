@@ -37,6 +37,7 @@ import "@fontsource-variable/inter/index.css";
 import "./style.css";
 import { localDay, bucket, group, sum, tokens, type Row } from "./stats";
 
+import { backupStatus, type FolderHealth } from "./health";
 import { sessionStats, type Report, type SharedEvent } from "./stats";
 
 import {
@@ -85,7 +86,7 @@ type Data = {
   reports?: {
     state: string;
     sync?: SyncStatus;
-    folder_health?: { checked: string | null; success: string | null } | null;
+    folder_health?: FolderHealth | null;
     conflicts?: Conflict[];
     price_conflicts?: number;
     duplicates?: number;
@@ -218,7 +219,7 @@ function GlobalUsage({
   const label = (d: Report) =>
     d.device === "local"
       ? d.name + " (local)"
-      : d.name + " · " + d.device.slice(0, 6);
+      : [d.name, d.transport, d.device.slice(0, 6)].filter(Boolean).join(" · ");
   const active = devices
     .filter((d) => !selected || d.device === selected)
     .map((d) => ({
@@ -302,11 +303,24 @@ function GlobalUsage({
       {reports?.folder_health && (
         <section className="tc-health">
           <div className="line">
-            <h2>Shared folder</h2>
-            <strong>{reports.state}</strong>
+            <h2>
+              {reports.folder_health.backup
+                ? "Google Drive or folder backup"
+                : "Shared folder"}
+            </h2>
+            <strong role="status">
+              {reports.folder_health.backup
+                ? backupStatus(
+                    reports.sync?.links ?? [],
+                    reports.folder_health,
+                    Date.now(),
+                  )
+                : reports.state}
+            </strong>
           </div>
           <p>
-            {reports.peers.length} remote reports · Last check{" "}
+            {reports.folder_health.reports ?? reports.peers.length} folder
+            reports · Last check{" "}
             {reports.folder_health.checked
               ? new Date(reports.folder_health.checked).toLocaleString()
               : "pending"}
@@ -325,10 +339,7 @@ function GlobalUsage({
           status={reports.sync}
           token={token}
           refresh={refresh}
-          folder={
-            reports.state.includes("Sharing") ||
-            reports.state.includes("Folder")
-          }
+          folder={!!reports.folder_health}
         />
       )}
       {!!reports?.conflicts?.length && (
@@ -382,6 +393,8 @@ function GlobalUsage({
                   : reports.peers.length + " remote reports"}{" "}
                 · Check the update times for each device before comparing
                 totals.
+                {reports.folder_health?.backup &&
+                  " Folder and Sync reports appear separately. When both include the same remote event, only the folder row adds it to the total."}
               </p>
             )}
             <div className="line deviceFilters">
@@ -394,6 +407,7 @@ function GlobalUsage({
                 {devices.map((d) => (
                   <option key={d.device} value={d.device}>
                     {label(d)}
+                    {d.counted_elsewhere ? " (already counted)" : ""}
                   </option>
                 ))}
               </select>
@@ -436,8 +450,8 @@ function GlobalUsage({
                   d.updated
                     ? new Date(d.updated).toLocaleString()
                     : "No report yet",
-                  fmt(s.total),
-                  usd(s.estimate),
+                  d.counted_elsewhere ? "Already counted" : fmt(s.total),
+                  d.counted_elsewhere ? "—" : usd(s.estimate),
                 ];
               })}
             />
@@ -1008,7 +1022,7 @@ function App() {
           );
         })}
         <footer>
-          <small>Token Cat</small>v0.6.0
+          <small>Token Cat</small>v0.7.0
         </footer>
       </aside>
       <main>

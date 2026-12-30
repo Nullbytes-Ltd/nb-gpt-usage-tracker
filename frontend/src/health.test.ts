@@ -1,5 +1,5 @@
 import { it, expect } from "vitest";
-import { relayStatus, syncTotals } from "./health";
+import { backupStatus, relayStatus, syncTotals } from "./health";
 import { pricingGaps } from "./insights";
 import { type Row } from "./stats";
 const ok = {
@@ -40,4 +40,27 @@ it("does not price missing records or count unknown tokens as measured", () => {
   expect(gaps[0].measured).toBe(11);
   expect(gaps[0].rows).toHaveLength(2);
   expect(gaps[0].reason).toBe("Unpriced review");
+});
+
+it("distinguishes planned pauses, outages and folder availability", () => {
+  const paused = { ...ok, paused_until: 100 };
+  const down = { ...ok, retry_at: 20, error: "Offline" };
+  const folder = {
+    checked: null,
+    success: null,
+    state: "Sharing on",
+    reports: 1,
+  };
+  expect(relayStatus(paused, 1000)).toBe("Monthly budget reached");
+  expect(relayStatus(paused, 100000)).toBe("Check overdue");
+  expect(syncTotals([paused], 99000).issues).toBe(0);
+  expect(relayStatus(down, 1000)).toBe("Relay unavailable");
+  expect(backupStatus([ok], folder, 1000)).toBe("Encrypted backup on");
+  expect(backupStatus([paused], folder, 1000)).toBe("Sharing through folder");
+  expect(backupStatus([down], { ...folder, reports: 0 }, 1000)).toBe(
+    "Waiting for a shared report",
+  );
+  expect(
+    backupStatus([down], { ...folder, state: "Folder offline" }, 1000),
+  ).toBe("Folder offline");
 });

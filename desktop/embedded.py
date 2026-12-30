@@ -16,8 +16,8 @@ from sqlalchemy import URL
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 import uvicorn
 from codex_account import read_account
-from sharing import Exchange, combined, sharing_mode, simulate
-from sync_client import Sync
+from sharing import Exchange, combined, configured_folder, sharing_mode, simulate
+from sync_client import Sync, BudgetPaused
 
 if not getattr(sys, "frozen", False):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -86,22 +86,28 @@ class Local:
         issues = []
         # The worker is separate from the UI and normal dashboard reads.
         # Finish a prior pass before starting one with the newly scanned events.
-        transport = self.sync or self.sharing
-        worker = transport.force(events) if transport else None
+        workers = [
+            (transport, transport.force(events))
+            for transport in (self.sharing, self.sync)
+            if transport
+        ]
         if self.options.get("account"):
             self.read_profile()
             if self.account.get("state") != "Connected":
                 issues.append("Codex account")
-        if worker:
-            worker.join(35)
-            if worker.is_alive():
-                issues.append("Token Cat Sync" if self.sync else "Shared folder")
-                return issues
-            if self.sync and (
-                self.sync.issue or any(l["error"] for l in self.sync.status.values())
-            ):
-                issues.append("Token Cat Sync")
-            if self.sharing and self.sharing.result["state"] != "Sharing on":
+        deadline = time.monotonic() + 35
+        for transport, worker in workers:
+            if not worker:
+                continue
+            worker.join(max(0, deadline - time.monotonic()))
+            if transport is self.sync:
+                if (
+                    worker.is_alive()
+                    or self.sync.issue
+                    or any(l["error"] for l in self.sync.status.values())
+                ):
+                    issues.append("Token Cat Sync")
+            elif worker.is_alive() or self.sharing.result["state"] != "Sharing on":
                 issues.append("Shared folder")
         return issues
 
@@ -130,7 +136,7 @@ class Local:
             Path(os.getenv("CODEX_HOME") or Path.home() / ".codex") / "sessions"
         )
         mode = sharing_mode(self.options)
-        sharing = self.options.get("sharing") if mode == "folder" else None
+        sharing = configured_folder(self.options)
         self.sharing = Exchange(sharing) if sharing else None
         self.sync = Sync(path) if mode == "sync" else None
         if self.options.get("account"):
@@ -209,6 +215,12 @@ class Local:
         try:
             result = self.sync.control(**body)
             return JSONResponse(result, headers={"Cache-Control": "no-store"})
+        except BudgetPaused as exc:
+            resume = datetime.fromtimestamp(exc.resume_at, UTC).strftime("%d %b %Y")
+            raise HTTPException(
+                409,
+                f"Relay budget reached. Try pairing again on {resume} at 00:00 UTC.",
+            )
         except Exception:
             raise HTTPException(
                 400,

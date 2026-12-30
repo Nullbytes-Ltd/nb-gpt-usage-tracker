@@ -10,7 +10,13 @@ See how many tokens you’ve used on this computer, check your Codex allowance, 
 
 *Screens use sample data. The setup screens are from v0.5.0 and some dashboard examples show v0.3.1. The setup dialogs below were captured on Windows. The same settings are available on Mac, except for WSL.*
 
-## What's new in the v0.6.0 source
+## What's new in the v0.7.0 source
+
+- **[Monthly relay pause](docs/sync.md#automatic-monthly-pause)** lets operators pause Sync when AWS reports USD 2 in monthly relay costs. Sync resumes at midnight UTC on the first day of the next month. Billing can lag and charges can exceed the threshold.
+- **[Encrypted folder backup](docs/sync.md#keep-a-google-drive-backup-with-sync)** keeps sharing during relay outages or budget pauses. Both computers must opt in. Google Drive alone remains the recommended free option within available storage.
+- **Global usage** shows the next retry or resume time, folder health and which reports were already counted. Local tracking continues even if both services are offline.
+
+### Included since v0.6.0
 
 - **Usage overview** estimates when the shared weekly Codex allowance could run out and suggests a daily pace. Hover over the allowance in the widget for the target. Personal token totals still cover this computer.
 - **Usage insights** groups weekly readings whose reset times drift by up to five seconds. The original measurements stay intact.
@@ -56,11 +62,11 @@ Continue to [First run](#first-run).
 
 ## First run
 
-The Windows ZIP and Mac DMGs run setup on the first launch. In v0.5.0, **Google Drive** is preselected and free with available storage. You can also choose **Token Cat Sync** or **Just this computer**. Select **Read local Codex usage** if you want local tracking. Sharing requires completing setup. A preselected option alone never sends reports.
+The Windows ZIP and Mac DMGs run setup on the first launch. **Google Drive** is preselected and free with available storage. You can also choose **Token Cat Sync** or **Just this computer**. Select **Read local Codex usage** if you want local tracking. Sharing requires completing setup. A preselected option alone never sends reports.
 
 <img src="docs/screenshots/welcome.png" width="460" alt="First run with Google Drive recommended, Token Cat Sync and local-only choices">
 
-Change methods later in the cat menu under **Sharing & sync…**. Switching pauses the old method and keeps its settings. Disconnect first to revoke a relay link. Existing installations retain their saved choices. Users running v0.4.0 can find folder sharing under **Codex account & sources…**.
+Change methods later in the cat menu under **Sharing & sync…**. Methods you turn off pause and keep their settings. Disconnect first to revoke a relay link. Existing installations retain their saved choices. Users running v0.4.0 can find folder sharing under **Codex account & sources…**.
 
 To adjust collection separately, open **Connection…** from the cat menu. You can also use **•••** on the widget.
 
@@ -120,6 +126,14 @@ On **both computers**, select **Google Drive → Set up folder…** on first run
 Choose **Sharing & sync… → Token Cat Sync → Open Global usage**. The first person sets up an HTTPS relay once, then selects **Link a device**. The second selects **Join with invitation**. Compare verification words and digits by voice, then approve on both devices.
 
 [Set up the AWS relay, review costs or self-host](docs/sync.md). A relay operator pays hosting costs. Each side can include earlier sessions explicitly. Sharing new usage is the default after pairing. No Google account or AWS credentials are needed on the receiving computer.
+
+### Optional Drive backup for Sync (v0.7.0)
+
+On both computers, choose **Sharing & sync… → Token Cat Sync**, check **Also keep an encrypted Google Drive backup**, then select **Set up backup folder…**. Use the same private folder and code as in Option 1. You can keep using Google Drive alone without any AWS setup.
+
+The folder shares your full measured Codex history continuously, even if a relay link shares only new activity or gets disconnected. This lets the other device receive usage during an outage or a monthly budget pause. Global usage counts matching events once. The widget stays personal. To stop the backup, clear the checkbox and save on each computer.
+
+The optional [USD 2 monthly pause](docs/sync.md#automatic-monthly-pause) requires an updated AWS relay. It uses reported costs, which can arrive late. Local tracking continues even if neither sharing method is available.
 
 ### Check that sharing works
 

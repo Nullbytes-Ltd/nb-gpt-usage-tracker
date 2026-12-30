@@ -178,6 +178,60 @@ def check_manual_refresh(app):
     )
 
 
+def check_dual_refresh():
+    import tempfile
+    from pathlib import Path
+    from unittest.mock import patch
+
+    from embedded import Local
+    from sharing import Exchange
+
+    with tempfile.TemporaryDirectory() as temp:
+        path = Path(temp)
+        folder = path / "shared"
+        config = {
+            "folder": str(folder),
+            "device": "a" * 32,
+            "name": "Test PC",
+            "code": "a" * 64,
+        }
+        local = Local(
+            path / "data",
+            False,
+            {
+                "sharing_mode": "sync",
+                "drive_backup": True,
+                "sharing": config,
+            },
+        )
+        try:
+            events = [
+                {
+                    "source": "Codex local",
+                    "chat": "synthetic",
+                    "id": "test",
+                    "quality": "measured",
+                    "at": "2026-12-01T10:00:00+00:00",
+                    "input": 42,
+                    "output": 1,
+                    "estimate": None,
+                }
+            ]
+            with patch.object(local.sync, "force", wraps=local.sync.force) as refresh:
+                assert local.manual_refresh(events) == ["Shared folder"]
+                folder.mkdir()
+                assert local.manual_refresh(events) == []
+                assert refresh.call_count == 2
+            mac = Exchange(dict(config, device="b" * 32, name="Test Mac"))
+            try:
+                assert mac.exchange([])["peers"][0]["rows"][0][3:5] == [42, 1]
+            finally:
+                mac.close()
+        finally:
+            local.close()
+    print("Both transports refreshed and the offline backup folder recovered")
+
+
 if __name__ == "__main__":
     import faulthandler
 
@@ -205,11 +259,29 @@ if __name__ == "__main__":
     print("Qt platform", app.platformName())
     from sources import SharingSetup
 
+    check_dual_refresh()
     setup = SharingSetup({}, True)
     assert setup.choices["folder"].isChecked() and not setup.logs.isChecked()
     setup.choices["sync"].click()
     setup.next.click()
-    assert setup.options["sharing_mode"] == "sync"
+    assert setup.options["sharing_mode"] == "sync" and not setup.options["drive_backup"]
+    setup = SharingSetup({"sharing": {"name": "existing"}, "sharing_mode": "sync"})
+    assert not setup.backup.isChecked() and not setup.backup.isHidden()
+    setup.backup.click()
+    assert not setup.backup_note.isHidden()
+    assert "backup folder" in setup.next.text()
+    setup.configure_sharing = lambda: False
+    setup.next.click()
+    assert not setup.result() and "drive_backup" not in setup.options
+    setup.configure_sharing = lambda: True
+    setup.next.click()
+    assert setup.options["drive_backup"] and setup.options["sharing_mode"] == "sync"
+    setup = SharingSetup(setup.options)
+    assert setup.backup.isChecked()
+    setup.choices["local"].click()
+    assert setup.backup.isHidden()
+    setup.next.click()
+    assert not setup.options["drive_backup"]
     setup = SharingSetup({"sharing": {"name": "existing"}})
     assert setup.choices["folder"].isChecked()
     setup.choices["local"].click()

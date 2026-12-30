@@ -16,6 +16,11 @@ def render():
     code = core + "\n" + handler
     compile(code, "index.py", "exec")
     template = (root / "template.yaml").read_text(encoding="utf-8")
+    probe = (root / "probe.py").read_text(encoding="utf-8")
+    compile(probe, "index.py", "exec")
+    template = template.replace(
+        "        # GENERATED_PROBE", textwrap.indent(probe, "        ")
+    )
     return template.replace(
         "        # GENERATED_HANDLER", textwrap.indent(code, "        ")
     )

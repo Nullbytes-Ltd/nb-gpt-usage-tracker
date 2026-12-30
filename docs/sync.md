@@ -1,6 +1,21 @@
 # Token Cat Sync · private relay setup
 
-Choose **Sharing & sync…** in the Windows tray or macOS menu bar. Google Drive is the recommended first-run option. It uses your existing storage allowance and requires no AWS resources. **Just this computer** disables both transports. Use **Token Cat Sync** if you prefer a relay. Both laptops must use the same method.
+Choose **Sharing & sync…** in the Windows tray or macOS menu bar. Google Drive is the recommended first-run option. It uses your existing storage allowance and requires no AWS resources. **Just this computer** disables both transports. Use **Token Cat Sync** if you prefer a relay. For each sharing method, both computers need access to the same folder or relay.
+
+## Keep a Google Drive backup with Sync
+
+Use Token Cat v0.7.0 or later on both computers. The optional monthly pause also requires a relay update. Existing installations keep their current sharing choices.
+
+1. For Drive alone, select **Google Drive → Set up folder…**. No AWS account, relay or invitation is required. To use both methods instead, install Google Drive for desktop on each computer and follow the [private folder instructions](../README.md#option-1--google-drive-or-another-private-synced-folder).
+2. On each computer, open **Sharing & sync… → Token Cat Sync**. Check **Also keep an encrypted Google Drive backup** and select **Set up backup folder…**. Confirm the shared folder and pairing code, or set them up once. Use different labels for the two devices. The Drive code and the relay invitation are separate.
+3. In **Dashboard → Global usage**, verify the folder check and open the other device’s report. A successful local read cannot prove that Drive delivered the file. Compare the latest event on the receiving computer. The folder remains active if the relay is unreachable on either computer.
+4. To stop folder sharing, clear the backup checkbox and save. Disconnecting a relay link leaves folder sharing active. Revoke folder access separately if needed. Copies already shared may remain.
+
+The backup is a continuous encrypted usage report. It includes all measured local Codex sessions, even when a relay link shares new activity only or no link exists. Anyone with the folder and code can read or publish these reports. Keep both private. Reports do not contain messages, sign-in credentials or other devices’ history. Use the separate **Backup & restore…** feature for a restorable copy of your own database.
+
+The two methods have independent identities. A profile can have two reports. Global usage counts a matching event once, preferring the personal ledger, then the folder, then Sync. Only additional events contribute to the Sync row in this view. Conflicting measurements stay excluded. Folder copies never acknowledge or remove pending relay batches.
+
+<img src="screenshots/sync-drive-backup.png" width="460" alt="Sharing and sync with Token Cat Sync selected and the encrypted Google Drive backup enabled">
 
 ## Device diagnostics
 
@@ -47,7 +62,28 @@ The v0.5.1 template adds a public `GET /health` check that reads a reserved Dyna
 4. In **Billing and Cost Management → Cost allocation tags**, [activate the user-defined tag](https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/activating-tags.html) `TokenCatRelay`. Allow time for the tag to appear and become active. Use a distinct stack name per relay to separate costs.
 5. Update the same stack with `EnableCostWarning` set to true, retaining the email and key hash. In [AWS Budgets](https://console.aws.amazon.com/billing/home#/budgets), verify the budget named in **Outputs → RelayBudgetName**. It emails the operator when actual monthly unblended costs tagged with this stack name exceed **USD 2**. It is separate from any account-wide budget. Billing data can lag. Untagged costs, unsupported resources and earlier usage may be missing. Alerts do not cap spending.
 
-Probes, alarms, notifications and logs may add charges beyond the polling estimate below. To remove the monitoring resources, set `EnableCostWarning` to false and clear `MonitoringEmail` in a stack update. This keeps the relay available.
+Probes, alarms, notifications and logs may add charges beyond the polling estimate below. To remove the monitoring resources, set `EnableBudgetPause` and `EnableCostWarning` to false and clear `MonitoringEmail` in a stack update. This keeps the relay available.
+
+## Automatic monthly pause
+
+The relay operator can pause exchanges across all clients at **USD 2.00 of reported monthly relay spend**. This option starts off. It uses the stack’s tagged unblended-cost budget, separately from any account or service-wide alarms. The existing email warning remains set to **above** USD 2. The pause includes exactly USD 2.
+
+1. Set up monitoring and verify the allocation tag and budget above. Confirm the budget covers the intended relay, including the DynamoDB mailbox table. Check actual billing coverage in Cost Explorer as charges appear. Tags alone cannot guarantee coverage.
+2. Update the existing stack with the generated template. Retain the original key hash and operator email. Set `EnableCostWarning` and `EnableBudgetPause` to `true`. With monitoring and the cost warning already on, this command prepares a change set without executing it.
+
+```sh
+python -m relay.plan_update token-cat-sync --region us-east-1 --budget-pause
+```
+
+3. Review the change set in CloudFormation. Keep the existing table and gateway. The scheduled probe needs read access to that budget and read/write access to the reserved `budget` item only. After applying, check the probe logs, alarms and health URL. You can prepare an update with `--no-budget-pause` to disable enforcement. Devices that already saved the pause will wait until the scheduled reset.
+
+Every five minutes, the existing probe reads [AWS Budgets monthly performance history](https://docs.aws.amazon.com/aws-cost-management/latest/APIReference/API_budgets_DescribeBudgetPerformanceHistory.html) for the current UTC month. Once the reported actual reaches the threshold, the probe stores the next calendar month’s start in DynamoDB. A later credit cannot lift that month’s pause. The relay declines new pairing and data exchanges with HTTP 402, `monthly_budget` and `resume_at` in Unix seconds. Health checks and authenticated link removal remain available. **At 00:00 UTC on the first of the month**, the relay ignores expired markers even if DynamoDB has yet to delete them. A prior month’s balance cannot pause the new month.
+
+Updated desktops save the restart time, show it in local time and skip polling even after a restart or manual Refresh. They resume on the next active check after the boundary. During a network outage or server error, the app retries automatically at increasing intervals up to five minutes. Refresh can retry an outage. If the folder is also offline, each device continues recording locally. Keep both apps running again for pending batches and newly recorded events to catch up. Expired invitations must be created again. Existing links still have the 90-day inactivity limit described below.
+
+**Charges can exceed USD 2.** [AWS billing updates can be delayed](https://docs.aws.amazon.com/cost-management/latest/userguide/budgets-managing-costs.html). Missing or untagged usage may never appear in the budget. With no current amount the probe logs that reporting is pending and leaves the relay open. Probe errors feed the availability alarm. A pause reduces traffic, while storage, monitoring, revocations and incoming requests can still cost money. Older apps may keep polling during a pause. The optional check adds one small strongly consistent read per normal exchange and a scheduled check. It uses no paid Cost Explorer polling loop.
+
+To verify rollover without changing a live budget, run `python -m pytest tests/test_relay_aws.py tests/test_sync.py` with the relay CI dependencies. Tests use synthetic usage, stubbed budgets and an in-process DynamoDB.
 
 ### Monthly estimate in US East (N. Virginia)
 
@@ -67,7 +103,7 @@ Allow roughly **$0.30–$1/month** for a lightly used pair. This is a planning e
 1. The host chooses **Create invitation** and privately sends the invitation to the other person. Paste it in Token Cat, rather than opening it as a website. Do not put it in a shared folder or issue. Invitations expire in ten minutes and work once.
 2. On the other laptop choose **Sharing & sync… → Token Cat Sync → Open Global usage → Join with invitation**. Enter a different device label. Check the displayed relay address before requesting pairing.
 3. Each side independently chooses whether to include history. The default cutoff is when that device starts pairing. Compare all words and digits over a separate trusted channel. Approve on both screens only if they match. Cancel on any mismatch.
-4. Keep both apps running while the first batches arrive. Look for **Linked**, last relay check, pending batches, report update times and any warnings. Existing folder history is sent only if each device opts in to share its own earlier records. A device does not forward peer reports.
+4. Keep both apps running while the first batches arrive. Look for **Linked**, last relay check, pending batches, report update times and any warnings. A relay link sends earlier records only when the sender chooses to include history. The optional folder backup has its own full-history consent. A device does not forward peer reports.
 5. Under **Global usage** select a device or **All linked devices**. Choose the same reporting timezone on both devices under **Codex account & sources…** for comparable date boundaries. Each device has its own personal widget and ledger.
 
 ## Privacy and recovery
@@ -76,7 +112,7 @@ Allow roughly **$0.30–$1/month** for a lightly used pair. This is a planning e
 - The private link configuration is encrypted locally with a key protected by Windows DPAPI or macOS Keychain. The local sync cache includes readable usage records, like the personal ledger. Protect the OS account and local backups. Never share sync.db, sync.vault, sources.json or the tracker data directory.
 - The relay holds at most four batches per direction with up to 128 events per batch. Acknowledged batches are removed. A packet expires after seven days and an open link after 90 days without activity. Access expiry is checked on requests. Expired packets are pruned on contact. [DynamoDB TTL](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/TTL.html) may take additional days to physically remove expired link items. The sender retains unacknowledged batches locally and retries after reconnect. Longer backlogs require both devices to reconnect. Polling is periodic, so figures can lag.
 - The combined view counts matching IDs once. Conflicting counts are excluded and shown with both versions. If only estimates disagree, tokens count once and pricing remains unknown. Personal history never changes because a peer sent different data.
-- **Disconnect** deletes local peer rows and drops that link’s private key. Wait for removal to complete online before changing modes or quitting. An offline removal retries when Sync runs again. The relay deletes the mailbox and the other app clears the link on contact. Previous copies and backups cannot be recalled. To rotate keys, disconnect and pair again. Switching modes alone pauses sharing and keeps settings. On resume, activity from the pause can be sent.
+- **Disconnect** deletes local peer rows and drops that link’s private key. Wait for removal to complete online before changing modes or quitting. An offline removal retries when Sync runs again. The relay deletes the mailbox and the other app clears the link on contact. Previous copies and backups cannot be recalled. To rotate keys, disconnect and pair again. Switching to local-only mode pauses both methods and keeps settings. On resume, activity from the pause can be sent.
 - If the creation key leaks, update the CloudFormation parameter with a newly generated hash. This disables the old key for new links. Disconnect and re-pair affected devices separately. For teardown, disconnect devices and delete the stack. This deletes the relay table. Check for retained resources and uploaded template files. Your personal usage.db remains on each device.
 
 ## Alternative self-hosting

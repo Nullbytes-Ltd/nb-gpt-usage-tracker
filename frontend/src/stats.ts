@@ -31,6 +31,8 @@ export type SharedEvent = [
   number | null,
 ];
 export type Report = {
+  transport?: "Folder" | "Sync";
+  counted_elsewhere?: boolean;
   version?: string | null;
   received?: number;
   observed_days?: string[];

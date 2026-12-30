@@ -18,6 +18,8 @@ type Link = {
   acknowledged?: number;
   waiting?: number | null;
   error: string | null;
+  paused_until?: number | null;
+  retry_at?: number | null;
   pending: number;
   history: boolean;
 };
@@ -145,8 +147,9 @@ export function SyncPanel({
       )}
       {folder && (
         <p>
-          Folder sharing is also enabled. Turn it off in Codex account &amp;
-          sources after switching to Sync.
+          The folder shares full Codex history independently of relay links.
+          Matching events count once. Change backup sharing in the cat menu
+          under Sharing &amp; sync.
         </p>
       )}
       {mode && (
@@ -341,7 +344,10 @@ export function SyncPanel({
                 onClick={() => {
                   if (
                     confirm(
-                      "Stop this link and clear its local peer cache? The other person may still have copies. Any pending relay removal will retry online.",
+                      "Stop this link and clear its local peer cache? The other person may still have copies. Any pending relay removal will retry online." +
+                        (folder
+                          ? " The shared folder will keep syncing until you turn it off in Sharing & sync."
+                          : ""),
                     )
                   )
                     void act({ action: "remove", link: l.link });
@@ -357,13 +363,35 @@ export function SyncPanel({
           <div className="tc-health">
             <strong
               className={
-                l.error || relayStatus(l, now) === "Check overdue"
+                l.paused_until ||
+                l.error ||
+                relayStatus(l, now) === "Check overdue"
                   ? "tc-caution"
                   : "tc-ok"
               }
             >
               {relayStatus(l, now)}
             </strong>
+            {l.paused_until && l.paused_until * 1000 > now && (
+              <p role="status">
+                Sync resumes automatically on{" "}
+                {new Date(l.paused_until * 1000).toLocaleString()} local time.
+                Usage stays on this device and will catch up when Sync resumes.
+              </p>
+            )}
+            {l.retry_at && (
+              <p>
+                Next automatic retry around{" "}
+                {new Date(l.retry_at * 1000).toLocaleTimeString()}. Usage stays
+                on this device.
+              </p>
+            )}
+            {!folder && (l.paused_until || l.retry_at) && (
+              <p>
+                For backup sharing, enable Google Drive on both devices in
+                Sharing &amp; sync.
+              </p>
+            )}
             <div>
               Last attempt · {moment(l.checked)}
               <br />

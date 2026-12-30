@@ -17,7 +17,16 @@ Parameters:
     Default: 'false'
     AllowedValues: ['true', 'false']
     Description: Enable the monthly USD 2 budget after activating the TokenCatRelay cost allocation tag.
+  EnableBudgetPause:
+    Type: String
+    Default: 'false'
+    AllowedValues: ['true', 'false']
+    Description: Pause Sync at USD 2 of reported monthly relay costs. Requires the cost warning.
 Rules:
+  PauseRequiresBudget:
+    Assertions:
+      - Assert: !Or [!Equals [!Ref EnableBudgetPause, 'false'], !Equals [!Ref EnableCostWarning, 'true']]
+        AssertDescription: Enable the relay cost warning before enabling the budget pause.
   CostRecipient:
     Assertions:
       - Assert: !Or [!Equals [!Ref EnableCostWarning, 'false'], !Not [!Equals [!Ref MonitoringEmail, '']]]
@@ -25,6 +34,7 @@ Rules:
 Conditions:
   Monitoring: !Not [!Equals [!Ref MonitoringEmail, '']]
   CostWarning: !Equals [!Ref EnableCostWarning, 'true']
+  BudgetPause: !And [!Condition CostWarning, !Equals [!Ref EnableBudgetPause, 'true']]
 Resources:
   Mailboxes:
     Type: AWS::DynamoDB::Table
@@ -68,6 +78,7 @@ Resources:
         Variables:
           TABLE_NAME: !Ref Mailboxes
           ADMIN_HASH: !Ref CreationKeyHash
+          BUDGET_PAUSE: !If [BudgetPause, 'true', 'false']
       Policies:
         - Statement:
             - Effect: Allow
@@ -117,18 +128,29 @@ Resources:
       Runtime: python3.13
       Handler: index.handle
       MemorySize: 128
-      Timeout: 15
+      Timeout: 30
       Environment:
         Variables:
           TARGET: !Sub 'https://${Gateway}.execute-api.${AWS::Region}.${AWS::URLSuffix}/health'
+          BUDGET_NAME: !If [BudgetPause, !Ref RelayBudget, '']
+          ACCOUNT_ID: !Ref AWS::AccountId
+          TABLE_NAME: !Ref Mailboxes
+      Policies:
+        - !If
+          - BudgetPause
+          - Statement:
+              - Effect: Allow
+                Action: budgets:ViewBudget
+                Resource: !Sub 'arn:${AWS::Partition}:budgets::${AWS::AccountId}:budget/${RelayBudget}'
+              - Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:PutItem]
+                Resource: !GetAtt Mailboxes.Arn
+                Condition:
+                  ForAllValues:StringEquals:
+                    dynamodb:LeadingKeys: ['budget']
+          - !Ref AWS::NoValue
       InlineCode: |
-        import json, os, urllib.request
-
-        def handle(event, context):
-            target = os.environ["TARGET"]
-            with urllib.request.urlopen(target, timeout=10) as res:
-                if res.url != target or res.status != 200 or json.loads(res.read(256)) != {"ok": True}:
-                    raise RuntimeError("Unexpected relay response")
+        # GENERATED_PROBE
       EventInvokeConfig:
         MaximumRetryAttempts: 0
   # SAM does not propagate function tags to Schedule rules. Preserve the
@@ -168,7 +190,7 @@ Resources:
       Tags:
         - Key: TokenCatRelay
           Value: !Ref AWS::StackName
-      AlarmDescription: Token Cat HTTPS and database check failed or stopped reporting.
+      AlarmDescription: Token Cat HTTPS, database or budget check failed or stopped reporting.
       Namespace: AWS/Lambda
       MetricName: Errors
       Dimensions:

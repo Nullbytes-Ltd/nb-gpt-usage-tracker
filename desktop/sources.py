@@ -267,6 +267,15 @@ class SharingSetup(QDialog):
             self.choices[value] = button
             layout.addWidget(button)
             note(hint)
+            if value == "sync":
+                self.backup = QCheckBox("Also keep an encrypted Google Drive backup")
+                self.backup.setChecked(options.get("drive_backup") is True)
+                layout.addWidget(self.backup)
+                self.backup_note = QLabel(
+                    "Shares full Codex history continuously, even without a relay link. Set up the same private folder on both computers."
+                )
+                self.backup_note.setWordWrap(True)
+                layout.addWidget(self.backup_note)
         self.choices.get(
             "folder" if first else sharing_mode(options), self.choices["local"]
         ).setChecked(True)
@@ -278,7 +287,7 @@ class SharingSetup(QDialog):
             )
         else:
             note(
-                "Switching pauses the previous method. Old reports and pairing settings remain. Disconnect links first to revoke them. Reopening a method can sync activity collected during the pause."
+                "Unselected methods pause. Old reports and settings remain. Disconnect links to revoke relay access. Resuming can share activity collected while paused."
             )
         buttons = QHBoxLayout()
         cancel = QPushButton("Skip for now" if first else "Cancel")
@@ -289,6 +298,7 @@ class SharingSetup(QDialog):
             "background:#6954ed;color:white;border:0;border-radius:7px;padding:9px 16px"
         )
         self.next.clicked.connect(self.save)
+        self.backup.toggled.connect(self.title)
         for option in self.choices.values():
             option.toggled.connect(self.title)
         self.title()
@@ -298,8 +308,13 @@ class SharingSetup(QDialog):
         layout.addLayout(buttons)
 
     def title(self):
+        sync = self.choices["sync"].isChecked()
+        self.backup.setVisible(sync)
+        self.backup_note.setVisible(sync and self.backup.isChecked())
         self.next.setText(
-            "Set up folder…"
+            "Set up backup folder…"
+            if sync and self.backup.isChecked()
+            else "Set up folder…"
             if self.choices["folder"].isChecked()
             else "Open Global usage"
             if self.choices["sync"].isChecked()
@@ -308,12 +323,14 @@ class SharingSetup(QDialog):
 
     def save(self):
         mode = next(k for k, b in self.choices.items() if b.isChecked())
-        if mode == "folder":
+        backup = mode == "sync" and self.backup.isChecked()
+        if mode == "folder" or backup:
             if not self.configure_sharing():
                 return
             self.options["sharing"] = self.sharing
-            if not self.sharing:
+            if not self.sharing and mode == "folder":
                 mode = "local"
+        self.options["drive_backup"] = backup and bool(self.sharing)
         self.options["sharing_mode"] = mode
         self.accept()
 
@@ -331,7 +348,11 @@ class SharingSetup(QDialog):
         )
         notice.setWordWrap(True)
         layout.addWidget(notice)
-        enabled = QCheckBox("Share this profile’s session usage")
+        enabled = QCheckBox(
+            "Share all history independently of relay links"
+            if self.choices["sync"].isChecked()
+            else "Share this profile’s session usage"
+        )
         enabled.setChecked(True)
         layout.addWidget(enabled)
         name = QLineEdit(existing.get("name", ""))

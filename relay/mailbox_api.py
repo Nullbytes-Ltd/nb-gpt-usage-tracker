@@ -39,7 +39,7 @@ def envelope(value, limit=1024):
     return value
 
 
-def exchange(store, admin_hash, authorization, body, now=None):
+def exchange(store, admin_hash, authorization, body, now=None, before_access=None):
     now = int(time.time()) if now is None else now
     require(len(body) <= MAX_BODY, 413)
     try:
@@ -59,6 +59,8 @@ def exchange(store, admin_hash, authorization, body, now=None):
     action = m.get("action")
     seq = m.get("sequence", 0)
     require(type(seq) is int and 0 <= seq < 2**53)
+    if before_access and action != "remove":
+        before_access(now)
     if action == "create":
         require(len(admin_hash) == 64 and hmac.compare_digest(admin_hash, auth), 403)
         row = dict(expires=now + 600, invite=digest(key(m.get("invite"))), devices=[])

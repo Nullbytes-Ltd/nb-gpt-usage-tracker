@@ -8,7 +8,7 @@ import sqlite3
 import threading
 import time
 from contextlib import closing, contextmanager
-from datetime import datetime, UTC
+from datetime import datetime, UTC, timedelta
 from pathlib import Path
 import httpx
 from nacl.public import Box, PrivateKey, PublicKey
@@ -80,6 +80,18 @@ class RelayError(Exception):
     pass
 
 
+class BudgetPaused(RelayError):
+    def __init__(self, resume_at):
+        super().__init__(402)
+        self.resume_at = resume_at
+
+
+def next_month():
+    now = datetime.fromtimestamp(time.time(), UTC)
+    start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    return int((start + timedelta(days=32)).replace(day=1).timestamp())
+
+
 def request(client, url, token, **body):
     with client.stream(
         "POST",
@@ -87,13 +99,23 @@ def request(client, url, token, **body):
         headers={"Authorization": "Bearer " + token},
         json=body,
     ) as res:
-        if res.status_code != 200:
+        if res.status_code not in (200, 402):
             raise RelayError(res.status_code)
         data = bytearray()
         for block in res.iter_bytes():
             check(len(data) + len(block) <= 50000)
             data.extend(block)
-        return json.loads(data)
+        result = json.loads(data)
+        if res.status_code == 402:
+            if (
+                isinstance(result, dict)
+                and result.get("error") == "monthly_budget"
+                and type(result.get("resume_at")) is int
+                and result["resume_at"] == next_month()
+            ):
+                raise BudgetPaused(result["resume_at"])
+            raise RelayError(402)
+        return result
 
 
 class Sync:
@@ -164,6 +186,8 @@ class Sync:
                     acknowledged=p.get("sent", 0),
                     expires=p.get("expires"),
                     error=p.get("error"),
+                    paused_until=p.get("paused_until"),
+                    retry_at=p.get("retry_at"),
                     history=p.get("since") is None,
                     words=confirmation(p) if p["state"] == "Verify" else None,
                     pending=db.execute(
@@ -326,6 +350,8 @@ class Sync:
         p["checked"] = stamp()
         reply = self.call(p, "poll")
         p["error"] = None
+        for field in ("paused_until", "retry_at", "failures"):
+            p.pop(field, None)
         p["contact"] = stamp()
         peer = reply.get("peer")
         if not peer:
@@ -434,13 +460,13 @@ class Sync:
             if seq not in reply["queued"]:
                 self.call(p, "send", sequence=seq, packet=packet)
 
-    def tick(self, events):
+    def tick(self, events, *, manual=True):
         with self.lock:
             if self.closed.is_set() or not self.file.exists():
                 return
             with self.database() as db:
                 pairs = self.pairs(db)
-        rows = project(events)
+        rows = None
         for p in pairs:
             with self.lock:
                 if self.closed.is_set():
@@ -449,29 +475,49 @@ class Sync:
                     p = next(
                         (x for x in self.pairs(db) if x["link"] == p["link"]), None
                     )
-                if not p:
+                if not p or p.get("paused_until", 0) > time.time():
                     continue
+                if not manual and p.get("retry_at", 0) > time.time():
+                    continue
+                if rows is None:
+                    rows = project(events)
                 try:
                     self.step(p, rows)
+                except BudgetPaused as exc:
+                    self.error(p, None, paused_until=exc.resume_at)
                 except RelayError as exc:
                     if exc.args[0] == 410:
                         with self.database() as db:
                             self.remove(db, p, False)
+                    elif exc.args[0] == 429 or 500 <= exc.args[0] < 600:
+                        self.error(
+                            p, "Relay unavailable. Retrying automatically.", outage=True
+                        )
                     else:
                         self.error(p, "Relay busy or access declined. Retrying.")
                 except httpx.HTTPError:
-                    self.error(p, "Offline. Retrying with saved progress.")
+                    self.error(p, "Offline. Retrying with saved progress.", outage=True)
                 except Exception:
                     self.error(p, "Sync paused. Check pairing or reconnect.")
         with self.lock:
             self.reload()
 
-    def error(self, p, reason):
+    def error(self, p, reason, *, paused_until=None, outage=False):
         with self.database() as db:
             latest = next((x for x in self.pairs(db) if x["link"] == p["link"]), None)
             if latest:
                 latest["checked"] = stamp()
                 latest["error"] = reason
+                latest.pop("paused_until", None)
+                latest.pop("retry_at", None)
+                if paused_until:
+                    latest["paused_until"] = paused_until
+                elif outage:
+                    attempts = min(5, latest.get("failures", 0) + 1)
+                    latest["failures"] = attempts
+                    latest["retry_at"] = int(time.time()) + min(
+                        300, 30 * 2 ** (attempts - 1)
+                    )
                 self.save(db, latest)
 
     def force(self, events):
@@ -501,7 +547,7 @@ class Sync:
             try:
                 if previous:
                     previous.join()
-                self.tick(events)
+                self.tick(events, manual=force)
             except Exception:
                 self.issue = "Sync unavailable. Check your credential store and relay."
 

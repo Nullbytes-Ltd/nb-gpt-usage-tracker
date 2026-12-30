@@ -107,6 +107,16 @@ def test_expanded_relay_cost_tags(monkeypatch):
     assert budget["FilterExpression"] == {
         "Tags": {"Key": "TokenCatRelay", "Values": [stack], "MatchOptions": ["EQUALS"]}
     }
+    policy = resources["ProbeRole"]["Properties"]["Policies"][0]["Fn::If"]
+    assert policy[0] == "BudgetPause" and policy[2] == {"Ref": "AWS::NoValue"}
+    view, marker = policy[1]["PolicyDocument"]["Statement"]
+    assert view["Action"] == "budgets:ViewBudget"
+    assert view["Resource"]["Fn::Sub"].endswith(":budget/${RelayBudget}")
+    assert marker["Action"] == ["dynamodb:GetItem", "dynamodb:PutItem"]
+    assert marker["Condition"] == {
+        "ForAllValues:StringEquals": {"dynamodb:LeadingKeys": ["budget"]}
+    }
+    assert template["Parameters"]["EnableBudgetPause"]["Default"] == "false"
     rule = resources["ProbeHeartbeat"]
     assert rule["Condition"] == "Monitoring"
     assert rule["Properties"]["ScheduleExpression"] == "rate(5 minutes)"
@@ -210,10 +220,33 @@ def test_generated_lambda(tmp_path, monkeypatch):
         assert len(b.peers[0]["rows"]) == 128
         a.tick(events)
         assert len(a.peers[0]["rows"]) == 128
+        # A pause still lets a device revoke the link.
+        from desktop.sync_client import next_month
+
+        monkeypatch.setenv("BUDGET_PAUSE", "true")
+        table.put_item(
+            TableName="TokenCatRelay",
+            Item={
+                "id": {"S": "budget"},
+                "body": {"S": json.dumps({"expires": next_month()})},
+            },
+        )
+        b.tick(events)
+        assert b.status[k]["paused_until"] == next_month()
         a.control("remove", link=k)
         a.tick([])
+        assert not a.status
+        assert table.scan(TableName="TokenCatRelay")["Items"][0]["id"]["S"] == "budget"
+        from types import SimpleNamespace
+
+        import desktop.sync_client as client
+
+        resume = b.status[k]["paused_until"]
+        clock = SimpleNamespace(time=lambda: resume)
+        monkeypatch.setitem(handler.__globals__, "time", clock)
+        monkeypatch.setattr(client, "time", clock)
         b.tick([])
-        assert table.scan(TableName="TokenCatRelay")["Count"] == 0 and not b.status
+        assert not b.status
 
 
 def test_monitoring_probe_and_cost_scope(tmp_path, monkeypatch):
@@ -258,3 +291,134 @@ def test_monitoring_probe_and_cost_scope(tmp_path, monkeypatch):
         "Address: !Ref MonitoringEmail",
     ):
         assert setting in budget
+
+
+def test_pause_change_set_preserves_other_settings():
+    from unittest.mock import Mock
+
+    client = Mock()
+    stack = {
+        "StackId": "id",
+        "StackName": "relay",
+        "Parameters": [
+            {"ParameterKey": "CreationKeyHash"},
+            {"ParameterKey": "EnableCostWarning"},
+        ],
+        "Outputs": [{"OutputKey": "RelayUrl"}],
+    }
+    client.describe_stacks.return_value = {"Stacks": [stack]}
+    client.create_change_set.return_value = {"Id": "plan"}
+    for choice in (True, None, False):
+        plan_update(client, "relay", choice)
+        params = sorted(
+            client.create_change_set.call_args.kwargs["Parameters"],
+            key=lambda p: p["ParameterKey"] == "EnableBudgetPause",
+        )
+        assert len(params) == 3 and all(p["UsePreviousValue"] for p in params[:2])
+        assert params[-1] == {
+            "ParameterKey": "EnableBudgetPause",
+            **(
+                {"UsePreviousValue": True}
+                if choice is None
+                else {"ParameterValue": str(choice).lower()}
+            ),
+        }
+        if choice is True:
+            stack["Parameters"].append({"ParameterKey": "EnableBudgetPause"})
+    client.execute_change_set.assert_not_called()
+
+
+def test_monthly_pause_on_reported_spend(tmp_path, monkeypatch):
+    """Run both generated functions against mock AWS services across New Year."""
+    moto = pytest.importorskip("moto")
+    from datetime import UTC, datetime
+    from types import SimpleNamespace
+
+    import boto3
+    from botocore.stub import Stubber
+
+    monkeypatch.setenv("AWS_DEFAULT_REGION", "us-east-1")
+    monkeypatch.setenv("TABLE_NAME", "TokenCatRelay")
+    monkeypatch.setenv("BUDGET_NAME", "relay-budget")
+    monkeypatch.setenv("BUDGET_PAUSE", "true")
+    monkeypatch.setenv("ACCOUNT_ID", "123456789012")
+    monkeypatch.setenv("ADMIN_HASH", hashlib.sha256(b"admin").hexdigest())
+    december = datetime(2026, 12, 1, tzinfo=UTC)
+    january = datetime(2027, 1, 1, tzinfo=UTC)
+    february = datetime(2027, 2, 1, tzinfo=UTC)
+    with moto.mock_aws():
+        table = boto3.client("dynamodb")
+        table.create_table(
+            TableName="TokenCatRelay",
+            AttributeDefinitions=[{"AttributeName": "id", "AttributeType": "S"}],
+            KeySchema=[{"AttributeName": "id", "KeyType": "HASH"}],
+            BillingMode="PAY_PER_REQUEST",
+        )
+        relay = inline_handler(render(), "Relay", tmp_path)
+        check = inline_handler(render(), "Probe", tmp_path).__globals__["check_budget"]
+        budgets = boto3.client("budgets", region_name="us-east-1")
+        clock = SimpleNamespace(time=lambda: january.timestamp() - 1)
+        monkeypatch.setitem(relay.__globals__, "time", clock)
+        poll = {
+            "headers": {"authorization": "Bearer token"},
+            "body": json.dumps({"action": "poll", "link": "f" * 64}),
+        }
+
+        def report(date, end, amount, unit="USD"):
+            record = {"TimePeriod": {"Start": date, "End": end}}
+            if amount is not None:
+                record["ActualAmount"] = {"Amount": amount, "Unit": unit}
+            return {
+                "BudgetPerformanceHistory": {
+                    "BudgetName": "relay-budget",
+                    "TimeUnit": "MONTHLY",
+                    "BudgetType": "COST",
+                    "BudgetedAndActualAmountsList": [record],
+                }
+            }
+
+        with Stubber(budgets) as stub:
+            for doc in [
+                report(december, january, None),
+                report(december, january, "1.999999"),
+                report(december, january, "2.00"),
+                report(december, january, "3"),
+                report(january, february, "3", "EUR"),
+                report(january, february, "2.001"),
+            ]:
+                stub.add_response(
+                    "describe_budget_performance_history",
+                    doc,
+                    {
+                        "BudgetName": "relay-budget",
+                        "AccountId": "123456789012",
+                        "MaxResults": 100,
+                    },
+                )
+            for _ in range(2):
+                check(budgets, table, december)
+                assert relay(poll, None)["statusCode"] == 410
+            check(budgets, table, december)
+            check(
+                budgets, table, december
+            )  # Latched, no more billing calls this month.
+            blocked = relay(poll, None)
+            assert blocked["statusCode"] == 402
+            assert json.loads(blocked["body"]) == {
+                "error": "monthly_budget",
+                "resume_at": int(january.timestamp()),
+            }
+            assert relay({"routeKey": "GET /health"}, None)["statusCode"] == 200
+            assert table.scan(TableName="TokenCatRelay")["Count"] == 1
+            clock.time = lambda: january.timestamp()
+            # Both the warm Lambda cache and an expired DynamoDB marker are ignored.
+            assert relay(poll, None)["statusCode"] == 410
+            check(budgets, table, january)
+            assert relay(poll, None)["statusCode"] == 410
+            with pytest.raises(RuntimeError, match="Invalid relay cost"):
+                check(budgets, table, january)
+            check(budgets, table, january)
+            assert json.loads(relay(poll, None)["body"])["resume_at"] == int(
+                february.timestamp()
+            )
+            stub.assert_no_pending_responses()

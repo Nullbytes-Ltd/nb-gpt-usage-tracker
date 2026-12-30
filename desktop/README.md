@@ -1,4 +1,4 @@
-# Token Cat desktop · 0.6.0
+# Token Cat desktop · 0.7.0
 
 New to Token Cat? Follow the [illustrated installation and setup guide](https://github.com/Nullbytes-Ltd/token-cat#install-token-cat) for Windows 11 and macOS, including [how to pair two computers](https://github.com/Nullbytes-Ltd/token-cat#connect-two-computers).
 
@@ -16,7 +16,9 @@ Use the cat in the menu bar to show, hide or pin Token Cat, refresh data, change
 
 ## First launch and sharing
 
-Choose **Google Drive** (recommended and free within available storage), **Token Cat Sync** (requires a relay), or **Just this computer**. Select local log reading to collect your device’s activity. You can switch later with **Sharing & sync…** in the cat menu. Switching keeps previous settings and pauses that method. Re-enabling it can share the intervening activity.
+Choose **Google Drive** (recommended and free within available storage), **Token Cat Sync** (requires a relay), or **Just this computer**. Select local log reading to collect your device’s activity. You can switch later with **Sharing & sync…** in the cat menu. Turning a method off pauses it and keeps its settings. Re-enabling it can share the intervening activity.
+
+In **Token Cat Sync**, select **Also keep an encrypted Google Drive backup** on both computers to keep sharing if the relay goes offline. The folder shares all measured Codex history independently of relay links. Clear the checkbox to stop the backup. **Global usage** shows when a relay will retry or resume after an optional USD 2 monthly pause. [Read the setup guide](https://github.com/Nullbytes-Ltd/token-cat/blob/main/docs/sync.md).
 
 For Sync, use **Open Global usage**. The host chooses **Link a device** and sends a private invitation. The other person chooses **Join with invitation**. Compare the verification words and digits by voice before approving on each device. Enable earlier history separately if wanted. Disconnect and wait for confirmation before changing modes to revoke access. [Relay setup and privacy](https://github.com/Nullbytes-Ltd/token-cat/blob/main/docs/sync.md).
 

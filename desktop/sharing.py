@@ -25,7 +25,14 @@ def sharing_mode(options):
     return options.get("sharing_mode", "folder" if options.get("sharing") else "local")
 
 
-APP_VERSION = "0.6.0"
+def configured_folder(options):
+    mode = sharing_mode(options)
+    if mode == "folder" or (mode == "sync" and options.get("drive_backup") is True):
+        return options.get("sharing")
+    return None
+
+
+APP_VERSION = "0.7.0"
 
 
 def versioned(label):
@@ -337,7 +344,18 @@ def combined(events, exchange, sync=None):
     local = project(events)
     report = exchange.snapshot(events) if exchange else {"state": "Off", "peers": []}
     linked = sync.peers if sync else []
-    peers = sorted([*linked, *report["peers"]], key=lambda p: p["device"])
+    # Keep separate identities for independently paired reports. Attribute
+    # matching events to the full folder snapshot first, regardless of IDs.
+    if exchange and sync:
+        peers = [
+            dict(p, transport="Folder")
+            for p in sorted(report["peers"], key=lambda p: p["device"])
+        ]
+        peers.extend(
+            dict(p, transport="Sync") for p in sorted(linked, key=lambda p: p["device"])
+        )
+    else:
+        peers = sorted([*linked, *report["peers"]], key=lambda p: p["device"])
     name = exchange.name if exchange else "This device"
     groups = {}
     conflicts = []
@@ -345,6 +363,7 @@ def combined(events, exchange, sync=None):
     duplicates = 0
     devices = [dict(name=name, device="local", rows=local), *peers]
     filtered = [[] for d in devices]
+    duplicates_by_report = [0] * len(devices)
     for index, device in enumerate(devices):
         for row in device["rows"]:
             groups.setdefault(row[0], []).append((index, row))
@@ -368,18 +387,34 @@ def combined(events, exchange, sync=None):
                 )
                 continue
             duplicates += len(copies) - 1
+            for other, _ in copies[1:]:
+                duplicates_by_report[other] += 1
             if len({r[5] for _, r in copies}) > 1:
                 price_conflicts += 1
                 row = [*row[:5], None]
         filtered[first].append(row)
     state = report["state"]
+    sync_view = sync.view() if sync else None
     if linked:
-        state = "Token Cat Sync" + (" + " + state if exchange else "")
+        state = "Token Cat Sync"
+        links = (sync_view or {}).get("links", [])
+        if any(link.get("paused_until") for link in links):
+            state = "Relay budget pause"
+        elif any(link.get("retry_at") for link in links):
+            state = "Relay retrying"
+        if exchange:
+            state += " · " + report["state"]
     return dict(
         state=state,
         version=APP_VERSION,
         duplicates=duplicates,
-        folder_health=dict(checked=exchange.checked, success=exchange.last_success)
+        folder_health=dict(
+            checked=exchange.checked,
+            success=exchange.last_success,
+            state=report["state"],
+            reports=len(report["peers"]),
+            backup=bool(sync),
+        )
         if exchange
         else None,
         name=name,
@@ -390,12 +425,14 @@ def combined(events, exchange, sync=None):
                 rows=filtered[i + 1],
                 observed_days=sorted({r[2][:10] for r in p["rows"]}),
                 received=len(p["rows"]),
+                counted_elsewhere=bool(p["rows"])
+                and duplicates_by_report[i + 1] == len(p["rows"]),
             )
             for i, p in enumerate(peers)
         ],
         conflicts=conflicts,
         price_conflicts=price_conflicts,
-        sync=sync.view() if sync else None,
+        sync=sync_view,
     )
 
 
