@@ -12,12 +12,16 @@ def check_budget(budgets, table, now):
         day=1, hour=0, minute=0, second=0, microsecond=0
     )
     end = (start + timedelta(days=32)).replace(day=1)
-    reset = int(end.timestamp())
+    boundary = int(end.timestamp())
+    delay = int(os.environ.get("RECOVERY_DELAY", "0"))
+    if delay not in (0, 15, 30, 60):
+        raise RuntimeError("Unexpected recovery delay")
+    reset = boundary + delay * 60
     name = os.environ["BUDGET_NAME"]
     table_name = os.environ["TABLE_NAME"]
     key = {"id": {"S": "budget"}}
     flag = table.get_item(TableName=table_name, Key=key, ConsistentRead=True)
-    if int(flag.get("Item", {}).get("expires", {}).get("N", "0")) >= reset:
+    if int(flag.get("Item", {}).get("expires", {}).get("N", "0")) >= boundary:
         return  # A downward correction must not reopen a paused month.
 
     # Monthly history covers the current and previous 12 months. A dated

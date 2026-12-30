@@ -92,6 +92,19 @@ def next_month():
     return int((start + timedelta(days=32)).replace(day=1).timestamp())
 
 
+def valid_resume_at(value):
+    if type(value) is not int:
+        return False
+    now = time.time()
+    this_month = datetime.fromtimestamp(now, UTC).replace(
+        day=1, hour=0, minute=0, second=0, microsecond=0
+    )
+    return value > now and any(
+        value - boundary in (0, 900, 1800, 3600)
+        for boundary in (int(this_month.timestamp()), next_month())
+    )
+
+
 def request(client, url, token, **body):
     with client.stream(
         "POST",
@@ -110,8 +123,7 @@ def request(client, url, token, **body):
             if (
                 isinstance(result, dict)
                 and result.get("error") == "monthly_budget"
-                and type(result.get("resume_at")) is int
-                and result["resume_at"] == next_month()
+                and valid_resume_at(result.get("resume_at"))
             ):
                 raise BudgetPaused(result["resume_at"])
             raise RelayError(402)

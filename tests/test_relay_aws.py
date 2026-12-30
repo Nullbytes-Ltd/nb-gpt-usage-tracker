@@ -124,6 +124,16 @@ def test_expanded_relay_cost_tags(monkeypatch):
         "ForAllValues:StringEquals": {"dynamodb:LeadingKeys": ["budget"]}
     }
     assert template["Parameters"]["EnableBudgetPause"]["Default"] == "false"
+    assert template["Parameters"]["CostAdminRoleName"]["Default"] == ""
+    assert template["Parameters"]["RecoveryDelayMinutes"]["AllowedValues"] == [
+        "0",
+        "15",
+        "30",
+        "60",
+    ]
+    assert resources["Probe"]["Properties"]["Environment"]["Variables"][
+        "RECOVERY_DELAY"
+    ] == {"Ref": "RecoveryDelayMinutes"}
     rule = resources["ProbeHeartbeat"]
     assert rule["Condition"] == "Monitoring"
     assert rule["Properties"]["ScheduleExpression"] == "rate(5 minutes)"
@@ -347,6 +357,23 @@ def test_pause_change_set_preserves_other_settings():
                 ),
             }
         ]
+    for role in ("RelayBilling", None, ""):
+        plan_update(client, "relay", cost_admin_role=role)
+        params = client.create_change_set.call_args.kwargs["Parameters"]
+        assert [p for p in params if p["ParameterKey"] == "CostAdminRoleName"] == [
+            {
+                "ParameterKey": "CostAdminRoleName",
+                **(
+                    {"UsePreviousValue": True}
+                    if role is None
+                    else {"ParameterValue": role}
+                ),
+            }
+        ]
+        if role:
+            stack["Parameters"].append({"ParameterKey": "CostAdminRoleName"})
+    with pytest.raises(ValueError):
+        plan_update(client, "relay", cost_admin_role="role/name")
     for bad in (0, -1, "1.003", "NaN", "x", "inf"):
         with pytest.raises(ValueError):
             plan_update(client, "relay", monthly_budget_usd=bad)
@@ -462,8 +489,9 @@ def test_monthly_pause_on_reported_spend(tmp_path, monkeypatch):
                 check(budgets, table, january)
             check(budgets, table, january)
             assert relay(poll, None)["statusCode"] == 410  # Raised to USD 4.25
+            monkeypatch.setenv("RECOVERY_DELAY", "30")
             check(budgets, table, january)  # Lowered to USD 0.50
             assert json.loads(relay(poll, None)["body"])["resume_at"] == int(
-                february.timestamp()
+                february.timestamp() + 1800
             )
             stub.assert_no_pending_responses()

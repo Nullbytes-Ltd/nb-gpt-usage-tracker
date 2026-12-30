@@ -10,9 +10,19 @@ See how many tokens you’ve used on this computer, check your Codex allowance, 
 
 *Screens use sample data. The setup screens are from v0.5.0 and some dashboard examples show v0.3.1. The setup dialogs below were captured on Windows. The same settings are available on Mac, except for WSL.*
 
-## What's new in the v0.7.0 source
+## What's new in the v0.7.1 source
 
-- **[Monthly relay pause](docs/sync.md#automatic-monthly-pause)** lets operators pause Sync at an adjustable monthly cost, initially USD 2. Sync resumes at midnight UTC on the first day of the next month. Billing can lag and charges can exceed the threshold.
+Open the cat menu on Windows or macOS and choose **[AWS Cost Control Panel](docs/aws-cost-panel.md)**. Relay administrators can verify their AWS role, compare reported spend with the monthly limits, review the relay alarms and DynamoDB activity, and check local folder backup status.
+
+- Review a relay budget, automatic pause and recovery time before applying a CloudFormation change set.
+- Optionally manage existing account-wide and DynamoDB budgets and edit email warning thresholds.
+- Access starts disabled. Only the administrator needs AWS CLI v2 and a role configured on the updated relay. Paired users keep their current setup.
+
+<img src="docs/screenshots/aws-cost-panel.png" width="620" alt="Administrator panel with sample monthly spending, relay alarms and backup status">
+
+### Included since v0.7.0
+
+- **[Monthly relay pause](docs/sync.md#automatic-monthly-pause)** lets operators pause Sync at an adjustable monthly cost, initially USD 2. By default, Sync resumes at midnight UTC on the first day of the next month. Billing can lag and charges can exceed the threshold.
 - **Budgets & alerts** now has an **Edit budget** action for each agent. Select it to change the period, token limit or warning percentage. Use **Adjust the AWS relay budget** for the [separate hosting controls](docs/sync.md#adjust-the-budgets).
 - **[Encrypted folder backup](docs/sync.md#keep-a-google-drive-backup-with-sync)** keeps sharing during relay outages or budget pauses. Both computers must opt in. Google Drive alone remains the recommended free option within available storage.
 - **Global usage** shows the next retry or resume time, folder health and which reports were already counted. Local tracking continues even if both services are offline.

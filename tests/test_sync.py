@@ -432,3 +432,19 @@ def test_resume_after_relay_packets_have_expired(tmp_path, monkeypatch):
     assert len(b.peers[0]["rows"]) == len(all_rows)
     a.close()
     b.close()
+
+
+def test_only_configured_recovery_offsets_are_accepted(monkeypatch):
+    from datetime import UTC, datetime
+    from types import SimpleNamespace
+
+    import desktop.sync_client as sync
+
+    start = int(datetime(2027, 1, 1, tzinfo=UTC).timestamp())
+    now = start - 5
+    monkeypatch.setattr(sync, "time", SimpleNamespace(time=lambda: now))
+    assert all(sync.valid_resume_at(start + n) for n in (0, 900, 1800, 3600))
+    assert not any(sync.valid_resume_at(start + n) for n in (1, 3599, 7200))
+    now = start + 901
+    assert not sync.valid_resume_at(start + 900)
+    assert sync.valid_resume_at(start + 1800)

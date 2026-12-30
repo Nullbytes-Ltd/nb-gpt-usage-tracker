@@ -39,4 +39,4 @@ if sys.platform == 'darwin':
     app = BUNDLE(bundle, name='Token Cat.app', bundle_identifier='ltd.nullbytes.nb-gpt',icon=str(art),
                  info_plist={'LSUIElement': True, 'NSHighResolutionCapable': True,
                              'LSMinimumSystemVersion':'14.0', 'CFBundleDisplayName':'Token Cat',
-                             'CFBundleShortVersionString': '0.7.0', 'CFBundleVersion':'0.7.0'})
+                             'CFBundleShortVersionString': '0.7.1', 'CFBundleVersion':'0.7.1'})

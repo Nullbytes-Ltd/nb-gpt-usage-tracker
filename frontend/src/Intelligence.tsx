@@ -446,7 +446,20 @@ export function RelayBudgetGuide() {
           alone needs no AWS budget.
         </p>
         <p>
-          Open the relay stack in{" "}
+          In the desktop app, open the cat menu and choose{" "}
+          <b>AWS Cost Control Panel</b>. Follow the{" "}
+          <a
+            href="https://github.com/Nullbytes-Ltd/token-cat/blob/main/docs/aws-cost-panel.md"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            administrator setup guide
+          </a>{" "}
+          to verify your role, review spend and adjust the monthly pause,
+          recovery time or existing email thresholds.
+        </p>
+        <p>
+          To use the AWS console, open the relay stack in{" "}
           <a
             href="https://console.aws.amazon.com/cloudformation/home"
             target="_blank"
@@ -456,7 +469,7 @@ export function RelayBudgetGuide() {
           </a>
           . Choose Update stack, keep the current template and change{" "}
           <b>MonthlyBudgetUSD</b> (default $2). Review the update before
-          applying it. The v0.7.0 relay needs its cost warning and budget pause
+          applying it. Automatic pausing needs both the cost warning and pause
           enabled.
         </p>
         <p>
@@ -469,7 +482,7 @@ export function RelayBudgetGuide() {
             AWS Budgets
           </a>
           . Costs can arrive late. A pause already in effect lasts until the
-          next month starts in UTC.
+          scheduled recovery time next month in UTC.
         </p>
       </details>
     </section>

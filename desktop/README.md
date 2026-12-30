@@ -1,4 +1,4 @@
-# Token Cat desktop · 0.7.0
+# Token Cat desktop · 0.7.1
 
 New to Token Cat? Follow the [illustrated installation and setup guide](https://github.com/Nullbytes-Ltd/token-cat#install-token-cat) for Windows 11 and macOS, including [how to pair two computers](https://github.com/Nullbytes-Ltd/token-cat#connect-two-computers).
 
@@ -13,6 +13,10 @@ Extract the entire Windows ZIP, keeping the _internal directory beside Token Cat
 Choose Apple menu → About This Mac. Download the arm64 DMG for an Apple chip or the x86_64 DMG for an Intel processor. Requires macOS 14 or newer on compatible hardware. Open the image, drag Token Cat.app to Applications, eject the disk and launch from Applications. The app is ad-hoc signed without Apple Developer ID or notarization. macOS may block it. For a local build with Python 3.13, Node 24 and Xcode Command Line Tools, run `bash build-mac.command` in the desktop directory.
 
 Use the cat in the menu bar to show, hide or pin Token Cat, refresh data, change the connection, open the dashboard or quit. There is no Dock icon. The unpinned widget can sit behind other windows. Pin it to keep it above ordinary windows. Widget graphics and icons render at the display’s pixel density.
+
+## Relay administrators
+
+Choose **AWS Cost Control Panel** from the cat menu for monthly costs, budgets, email thresholds, recovery settings and relay health. Follow the [illustrated administrator setup](https://github.com/Nullbytes-Ltd/token-cat/blob/main/docs/aws-cost-panel.md) to enable a trusted role on the v0.7.1 relay and sign in with AWS CLI v2. Ordinary users can skip this step.
 
 ## First launch and sharing
 

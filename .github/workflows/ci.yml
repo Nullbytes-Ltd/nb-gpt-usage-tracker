@@ -14,7 +14,7 @@ jobs:
       - run: pip install -r tests/requirements.txt 'moto[dynamodb]' cfn-lint PyYAML aws-sam-translator==1.118.0
       - run: python relay/build_template.py Token-Cat-Sync-AWS.yaml
       - run: cfn-lint Token-Cat-Sync-AWS.yaml
-      - run: python -m pytest tests/test_relay_aws.py
+      - run: python -m pytest tests/test_relay_aws.py tests/test_aws_costs.py
       - uses: actions/upload-artifact@v7
         with:
           name: Token-Cat-Sync-AWS

@@ -115,7 +115,7 @@ it("clamps pagination when filters shrink", () => {
 const peer: Report = {
   name: "private device",
   device: "secret-label",
-  version: "0.7.0",
+  version: "0.7.1",
   updated: sample.observed,
   observed_days: ["2024-02-28", "2024-03-02"],
   received: 3,
@@ -128,10 +128,10 @@ it("reports gaps from pre-merge days and exports only counts and versions", () =
   expect(compatibility()).toBe("Version unknown");
   expect(compatibility("0.5.1")).toBe("Supports Sync v1");
   expect(
-    diagnosticExport("0.7.0", [{ ...peer, version: "private" }], 1, 2, 3),
+    diagnosticExport("0.7.1", [{ ...peer, version: "private" }], 1, 2, 3),
   ).toEqual({
     schema: 1,
-    version: "0.7.0",
+    version: "0.7.1",
     duplicates: 1,
     conflicts: 2,
     priceDisagreements: 3,
@@ -140,7 +140,7 @@ it("reports gaps from pre-merge days and exports only counts and versions", () =
   const s = render(
     <DiagnosticsCard
       peers={[peer]}
-      version="0.7.0"
+      version="0.7.1"
       duplicates={1}
       conflicts={0}
       prices={0}
@@ -215,6 +215,8 @@ it("offers editable token limits and keeps AWS settings in the owner's console",
     "Set a token budget",
   );
   const help = render(<RelayBudgetGuide />);
+  expect(help).toContain("AWS Cost Control Panel");
+  expect(help).toContain("docs/aws-cost-panel.md");
   expect(help).toContain("MonthlyBudgetUSD");
   expect(help).toContain("AWS Budgets");
   expect(help).not.toContain("<input");

@@ -178,6 +178,139 @@ def check_manual_refresh(app):
     )
 
 
+def check_cost_panel(app):
+    import tempfile
+    from datetime import UTC, datetime
+    from decimal import Decimal
+    from pathlib import Path
+    from types import SimpleNamespace
+    from unittest.mock import Mock, patch
+
+    from PySide6.QtCore import QSettings
+    from aws_costs import ControlError, Policy, Snapshot
+    from cost_panel import CostPanel
+
+    def wait_operation():
+        deadline = time.monotonic() + 10
+        while panel.busy and time.monotonic() < deadline:
+            app.processEvents()
+            time.sleep(0.01)
+        assert not panel.busy
+        app.processEvents()
+
+    def preview(name):
+        app.processEvents()
+        if os.getenv("COST_PREVIEW"):
+            assert panel.grab().save(
+                str(Path(os.environ["COST_PREVIEW"]) / (name + ".png"))
+            )
+
+    with tempfile.TemporaryDirectory() as temp:
+        local = SimpleNamespace(
+            sync=True,
+            sharing=SimpleNamespace(result={"state": "Sharing on", "peers": [{}]}),
+        )
+        service = Mock()
+        names = {
+            "Relay": "sample-relay-us-east-1",
+            "Account": "All services",
+            "DynamoDB": "Database",
+        }
+        view = Snapshot(
+            "stack",
+            "revision",
+            "principal",
+            "ExampleOperator",
+            (),
+            Policy("2.00", True, 0),
+            names,
+            {},
+            {
+                "Reads": 12043.5,
+                "Writes": 87,
+                "Probe": "OK",
+                "API errors": "OK",
+                "Gate": "Open · pause enabled",
+            },
+            datetime(2026, 1, 1, 13, 35, tzinfo=UTC),
+        )
+        warning = {
+            "ThresholdType": "ABSOLUTE_VALUE",
+            "NotificationType": "ACTUAL",
+            "ComparisonOperator": "GREATER_THAN",
+            "Threshold": 2,
+        }
+        for kind, cost, limit in [
+            ("Relay", "0.38", "2.00"),
+            ("Account", "12.45", "50.00"),
+            ("DynamoDB", "0.02", "0.50"),
+        ]:
+            view.budgets[kind] = {
+                "actual": Decimal(cost),
+                "limit": limit,
+                "alerts": [(warning, ["operator@example.org"])]
+                if kind == "Relay"
+                else [],
+            }
+        service.refresh.return_value = view
+        service.review.return_value = ("example/plan/id", ("RelayBudget",))
+
+        def fake(target):
+            service.target = target
+            return service
+
+        settings = QSettings(str(Path(temp) / "settings.ini"), QSettings.IniFormat)
+        panel = CostPanel(local, factory=fake, settings=settings)
+        panel.show()
+        assert panel.tabs.isHidden() and not service.refresh.called
+        panel.inputs["account"].setText("123456789012")
+        panel.inputs["stack"].setText("sample")
+        panel.inputs["profile"].setText("sample-admin")
+        panel.inputs["account_budget"].setText("All services")
+        panel.inputs["dynamo_budget"].setText("Database")
+        preview("connect")
+        panel.connect_aws()
+        wait_operation()
+        assert not panel.tabs.isHidden() and panel.login.isHidden()
+        assert not settings.allKeys() and panel.scope.count() == 3
+        assert "1 remote" in panel.facts["Folder"].text()
+        assert panel.facts["Reads"].text() == "12,043.50"
+        preview("overview")
+        panel.tabs.setCurrentIndex(1)
+        panel.recovery.setCurrentIndex(1)
+        panel.amount.setText("3.50")
+        preview("settings")
+        with patch.object(panel, "confirm", side_effect=[True, False]):
+            panel.save_btn.click()
+            wait_operation()
+            service.review.assert_called_once_with(view, Policy("3.50", True, 15))
+            service.execute.assert_not_called()
+        panel.scope.setCurrentIndex(1)
+        assert panel.pause.isHidden() and panel.amount.text() == "50.00"
+        panel.tabs.setCurrentIndex(2)
+        assert "operator@example.org" in panel.recipients.text()
+        panel.threshold.setText("1.75")
+        preview("warnings")
+        with patch.object(panel, "confirm", return_value=True):
+            panel.warn_btn.click()
+            wait_operation()
+            service.update_alert.assert_called_once_with(view, "Relay", 0, "1.75")
+        service.refresh.side_effect = ControlError("Sign in again")
+        panel.refresh_btn.click()
+        wait_operation()
+        assert (
+            panel.tabs.isHidden()
+            and panel.view is None
+            and "Sign in again" in panel.status.text()
+        )
+        panel.close()
+        panel.deleteLater()
+        app.processEvents()
+    print(
+        "AWS operator panel, budget preview, cancelled execution, warning edit and revoked access passed"
+    )
+
+
 def check_dual_refresh():
     import tempfile
     from pathlib import Path
@@ -259,6 +392,7 @@ if __name__ == "__main__":
     print("Qt platform", app.platformName())
     from sources import SharingSetup
 
+    check_cost_panel(app)
     check_dual_refresh()
     setup = SharingSetup({}, True)
     assert setup.choices["folder"].isChecked() and not setup.logs.isChecked()

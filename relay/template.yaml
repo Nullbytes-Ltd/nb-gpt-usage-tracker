@@ -22,6 +22,16 @@ Parameters:
     Default: 2
     MinValue: 0.01
     Description: Monthly relay cost budget in USD. The automatic pause follows this amount. The email warning is independent.
+  CostAdminRoleName:
+    Type: String
+    Default: ''
+    AllowedPattern: '^$|^[a-zA-Z0-9+=,.@_-]{1,64}$'
+    Description: Optional IAM role name for the desktop AWS Cost Control Panel. Blank disables access. Grants no permissions.
+  RecoveryDelayMinutes:
+    Type: String
+    Default: '0'
+    AllowedValues: ['0','15','30','60']
+    Description: Additional minutes after midnight UTC at the next month boundary for future pauses.
   EnableBudgetPause:
     Type: String
     Default: 'false'
@@ -139,6 +149,7 @@ Resources:
           TARGET: !Sub 'https://${Gateway}.execute-api.${AWS::Region}.${AWS::URLSuffix}/health'
           BUDGET_NAME: !If [BudgetPause, !Ref RelayBudget, '']
           ACCOUNT_ID: !Ref AWS::AccountId
+          RECOVERY_DELAY: !Ref RecoveryDelayMinutes
           TABLE_NAME: !Ref Mailboxes
       Policies:
         - !If

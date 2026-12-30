@@ -4,6 +4,7 @@ import json, os, sys, threading
 import sqlite3
 import backups
 from backup_dialog import BackupCenter
+from cost_panel import CostPanel
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from PySide6.QtCore import Qt, QTimer, QUrl
@@ -95,6 +96,9 @@ class Tracker:
         self.menu.addAction("Connection…", self.configure)
         self.share_action = self.menu.addAction(
             "Sharing && sync…", lambda: self.choose_sharing(False)
+        )
+        self.cost_action = self.menu.addAction(
+            "AWS Cost Control Panel…", self.cost_panel
         )
         self.source_action = self.menu.addAction(
             "Codex account && sources…", self.sources
@@ -220,6 +224,16 @@ class Tracker:
         self.backup_worker = threading.Thread(target=run, daemon=True)
         self.backup_worker.start()
 
+    def cost_panel(self):
+        if self.local and not self.demo:
+            panel = CostPanel(
+                self.local, self.widget if sys.platform == "darwin" else None
+            )
+            try:
+                panel.exec()
+            finally:
+                panel.deleteLater()
+
     def backup_center(self):
         if self.local and not self.demo:
             try:
@@ -260,6 +274,7 @@ class Tracker:
         )
         self.source_action.setEnabled(self.local is not None)
         self.share_action.setEnabled(self.local is not None)
+        self.cost_action.setEnabled(self.local is not None and not self.demo)
         if getattr(sys, "frozen", False):
             try:
                 self.login_action.setChecked(login_item())
@@ -580,6 +595,9 @@ if __name__ == "__main__":
             tracker = Tracker()
             try:
                 tracker.timer.stop()
+                panel = CostPanel(tracker.local)
+                assert panel.tabs.isHidden() and panel.control is None
+                panel.close()
                 tracker.widget.show()
                 deadline = time.monotonic() + 12
                 while tracker.reply is not None and time.monotonic() < deadline:
