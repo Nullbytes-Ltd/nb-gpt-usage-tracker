@@ -12,6 +12,8 @@ import {
   Forecast,
   Leaders,
   AlertCenter,
+  AgentBudgetEditor,
+  RelayBudgetGuide,
   DiagnosticsCard,
   RecentTotals,
 } from "./Intelligence";
@@ -194,4 +196,26 @@ it("separates equivalent and billed budgets without exposing the bearer", () => 
   expect(html).toContain("Billed API charges");
   expect(html).toContain("API equivalent");
   expect(html).not.toContain("sensitive");
+});
+
+it("offers editable token limits and keeps AWS settings in the owner's console", () => {
+  const props = { agents: ["Analyst"], save: () => {}, cancel: () => {} };
+  const form = render(
+    <AgentBudgetEditor
+      {...props}
+      budget={{ agent: "Analyst", period: "monthly", tokens: 9000, warn: 65 }}
+    />,
+  );
+  expect(form).toContain('value="9000"');
+  expect(form).toContain('value="65"');
+  expect(form).toContain('selected="">monthly');
+  expect(form).toContain("Save changes");
+  expect(form).toContain("Cancel");
+  expect(render(<AgentBudgetEditor {...props} />)).toContain(
+    "Set a token budget",
+  );
+  const help = render(<RelayBudgetGuide />);
+  expect(help).toContain("MonthlyBudgetUSD");
+  expect(help).toContain("AWS Budgets");
+  expect(help).not.toContain("<input");
 });

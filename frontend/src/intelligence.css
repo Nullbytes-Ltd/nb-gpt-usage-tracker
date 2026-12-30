@@ -230,3 +230,9 @@
     gap: 6px;
   }
 }
+
+.tc6 details > summary {
+  cursor: pointer;
+  font-weight: 650;
+  color: var(--ink);
+}

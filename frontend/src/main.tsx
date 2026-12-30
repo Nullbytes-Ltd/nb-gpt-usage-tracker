@@ -2,6 +2,8 @@ import {
   Forecast,
   Leaders,
   AlertCenter,
+  AgentBudgetEditor,
+  RelayBudgetGuide,
   DiagnosticsCard,
   RecentTotals,
   type Projection,
@@ -673,6 +675,7 @@ function App() {
     [detail, show] = useState<Row[] | null>(null),
     [error, fail] = useState(""),
     [token, login] = useState(""),
+    [budgetNotice, setBudgetNotice] = useState(""),
     [agent, choose] = useState("");
   async function load(
     demo = false,
@@ -768,6 +771,10 @@ function App() {
       result.requestScope = scope;
       latest.current = result;
       set(result);
+      if (body) {
+        choose("");
+        setBudgetNotice("Token budget saved.");
+      }
       fail("");
     } catch (e) {
       if (request !== seq.current) return;
@@ -1454,82 +1461,51 @@ function App() {
                 "Warn at",
                 "Excluded",
                 "Status",
+                ...(!sample ? ["Action"] : []),
               ]}
               rows={budgets.map((b) => [
-                <button className="link" onClick={() => choose(b.agent)}>
-                  {b.agent}
-                </button>,
+                b.agent,
                 b.period,
                 fmt(b.used),
                 fmt(b.tokens),
                 b.warn + "%",
                 b.excluded,
                 <span className="tag">{b.status}</span>,
+                ...(!sample
+                  ? [
+                      <button
+                        className="link"
+                        aria-label={"Edit budget for " + b.agent}
+                        onClick={() => {
+                          setBudgetNotice("");
+                          choose(b.agent);
+                        }}
+                      >
+                        Edit budget
+                      </button>,
+                    ]
+                  : []),
               ])}
             />
             {!sample ? (
-              <form
-                key={agent}
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  const f = new FormData(e.currentTarget);
-                  load(demo, {
-                    agent: f.get("agent"),
-                    period: f.get("period"),
-                    tokens: Number(f.get("tokens")),
-                    warn: Number(f.get("warn")),
-                  });
-                }}
-              >
-                <h2>Set or replace a budget</h2>
-                <input
-                  list="agents"
-                  name="agent"
-                  defaultValue={agent}
-                  placeholder="Agent name"
-                  required
+              <>
+                <AgentBudgetEditor
+                  budget={budgets.find((b) => b.agent === agent)}
+                  agents={events.map((r) => r.agent)}
+                  save={(value) => {
+                    setBudgetNotice("");
+                    void load(demo, value);
+                  }}
+                  cancel={() => choose("")}
                 />
-                <datalist id="agents">
-                  {[...new Set(events.map((r) => r.agent))].map((a) => (
-                    <option key={a}>{a}</option>
-                  ))}
-                </datalist>
-                <select
-                  name="period"
-                  defaultValue={budgets.find((b) => b.agent === agent)?.period}
-                >
-                  {["daily", "weekly", "monthly"].map((p) => (
-                    <option key={p}>{p}</option>
-                  ))}
-                </select>
-                <input
-                  name="tokens"
-                  type="number"
-                  placeholder="Token limit"
-                  defaultValue={budgets.find((b) => b.agent === agent)?.tokens}
-                  min="1"
-                  required
-                />
-                <label>
-                  Warn at %{" "}
-                  <input
-                    name="warn"
-                    type="number"
-                    defaultValue={
-                      budgets.find((b) => b.agent === agent)?.warn ?? 80
-                    }
-                    min="1"
-                    max="100"
-                    required
-                  />
-                </label>
-                <button className="primary">Save budget</button>
-              </form>
+                {budgetNotice && <p role="status">{budgetNotice}</p>}
+              </>
             ) : (
               <p>Run the server to edit budgets.</p>
             )}
           </section>
         )}
+        {page === 5 && !demo && !sample && <RelayBudgetGuide />}
         {page === 6 && (
           <>
             {!demo && (

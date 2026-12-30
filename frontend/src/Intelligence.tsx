@@ -344,6 +344,138 @@ export function Leaders({
   );
 }
 
+type AgentLimit = {
+  agent: string;
+  period: string;
+  tokens: number;
+  warn: number;
+};
+
+export function AgentBudgetEditor({
+  budget,
+  agents,
+  save,
+  cancel,
+}: {
+  budget?: AgentLimit;
+  agents: string[];
+  save: (value: AgentLimit) => void;
+  cancel: () => void;
+}) {
+  return (
+    <form
+      key={budget?.agent ?? ""}
+      onSubmit={(event) => {
+        event.preventDefault();
+        const fields = new FormData(event.currentTarget);
+        save({
+          agent: String(fields.get("agent")),
+          period: String(fields.get("period")),
+          tokens: Number(fields.get("tokens")),
+          warn: Number(fields.get("warn")),
+        });
+      }}
+    >
+      <h2>{budget ? "Edit token budget" : "Set a token budget"}</h2>
+      <label>
+        Agent{" "}
+        <input
+          list="agents"
+          name="agent"
+          defaultValue={budget?.agent ?? ""}
+          readOnly={!!budget}
+          placeholder="Agent name"
+          required
+        />
+      </label>
+      <datalist id="agents">
+        {[...new Set(agents)].map((a) => (
+          <option key={a}>{a}</option>
+        ))}
+      </datalist>
+      <label>
+        Period{" "}
+        <select name="period" defaultValue={budget?.period ?? "daily"}>
+          {["daily", "weekly", "monthly"].map((p) => (
+            <option key={p}>{p}</option>
+          ))}
+        </select>
+      </label>
+      <label>
+        Token limit{" "}
+        <input
+          name="tokens"
+          type="number"
+          defaultValue={budget?.tokens}
+          min="1"
+          required
+          autoFocus={!!budget}
+        />
+      </label>
+      <label>
+        Warn at %{" "}
+        <input
+          name="warn"
+          type="number"
+          defaultValue={budget?.warn ?? 80}
+          min="1"
+          max="100"
+          required
+        />
+      </label>
+      <button className="primary">
+        {budget ? "Save changes" : "Save budget"}
+      </button>
+      {budget && (
+        <button type="button" onClick={cancel}>
+          Cancel
+        </button>
+      )}
+    </form>
+  );
+}
+
+export function RelayBudgetGuide() {
+  return (
+    <section className="tc6">
+      <details>
+        <summary>Adjust the AWS relay budget · relay owners</summary>
+        <p>
+          Personal spending alerts and agent budgets apply to this tracker. Only
+          the relay owner can change the shared monthly pause. Google Drive
+          alone needs no AWS budget.
+        </p>
+        <p>
+          Open the relay stack in{" "}
+          <a
+            href="https://console.aws.amazon.com/cloudformation/home"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            CloudFormation
+          </a>
+          . Choose Update stack, keep the current template and change{" "}
+          <b>MonthlyBudgetUSD</b> (default $2). Review the update before
+          applying it. The v0.7.0 relay needs its cost warning and budget pause
+          enabled.
+        </p>
+        <p>
+          Check the relay budget and adjust its independent email threshold in{" "}
+          <a
+            href="https://console.aws.amazon.com/billing/home#/budgets"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            AWS Budgets
+          </a>
+          . Costs can arrive late. A pause already in effect lasts until the
+          next month starts in UTC.
+        </p>
+      </details>
+    </section>
+  );
+}
+
 export function AlertCenter({
   watch: w,
   token,
@@ -399,7 +531,7 @@ export function AlertCenter({
     <section className="tc6">
       <div className="line">
         <h2>
-          <BellRing /> Spending & usage alerts
+          <BellRing /> Personal spending & usage alerts
         </h2>
         <span className="pill">{w.active.length} active</span>
       </div>

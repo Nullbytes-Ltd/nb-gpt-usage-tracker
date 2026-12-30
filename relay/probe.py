@@ -40,7 +40,17 @@ def check_budget(budgets, table, now):
         amount = Decimal(actual["Amount"])
         if actual["Unit"] != "USD" or not amount.is_finite():
             raise RuntimeError("Invalid relay cost")
-        if amount >= Decimal("2.00"):
+        # Read the operator's budget, never a limit supplied by a paired device.
+        # AWS may omit BudgetedAmount in a new period.
+        budgeted = record.get("BudgetedAmount")
+        if not budgeted:
+            budgeted = budgets.describe_budget(
+                AccountId=os.environ["ACCOUNT_ID"], BudgetName=name
+            )["Budget"]["BudgetLimit"]
+        limit = Decimal(budgeted["Amount"])
+        if budgeted["Unit"] != "USD" or not limit.is_finite() or limit <= 0:
+            raise RuntimeError("Invalid monthly relay budget")
+        if amount >= limit:
             try:
                 table.put_item(
                     TableName=table_name,

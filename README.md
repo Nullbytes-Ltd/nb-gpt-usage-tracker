@@ -12,7 +12,8 @@ See how many tokens you’ve used on this computer, check your Codex allowance, 
 
 ## What's new in the v0.7.0 source
 
-- **[Monthly relay pause](docs/sync.md#automatic-monthly-pause)** lets operators pause Sync when AWS reports USD 2 in monthly relay costs. Sync resumes at midnight UTC on the first day of the next month. Billing can lag and charges can exceed the threshold.
+- **[Monthly relay pause](docs/sync.md#automatic-monthly-pause)** lets operators pause Sync at an adjustable monthly cost, initially USD 2. Sync resumes at midnight UTC on the first day of the next month. Billing can lag and charges can exceed the threshold.
+- **Budgets & alerts** now has an **Edit budget** action for each agent. Select it to change the period, token limit or warning percentage. Use **Adjust the AWS relay budget** for the [separate hosting controls](docs/sync.md#adjust-the-budgets).
 - **[Encrypted folder backup](docs/sync.md#keep-a-google-drive-backup-with-sync)** keeps sharing during relay outages or budget pauses. Both computers must opt in. Google Drive alone remains the recommended free option within available storage.
 - **Global usage** shows the next retry or resume time, folder health and which reports were already counted. Local tracking continues even if both services are offline.
 
@@ -133,7 +134,7 @@ On both computers, choose **Sharing & sync… → Token Cat Sync**, check **Also
 
 The folder shares your full measured Codex history continuously, even if a relay link shares only new activity or gets disconnected. This lets the other device receive usage during an outage or a monthly budget pause. Global usage counts matching events once. The widget stays personal. To stop the backup, clear the checkbox and save on each computer.
 
-The optional [USD 2 monthly pause](docs/sync.md#automatic-monthly-pause) requires an updated AWS relay. It uses reported costs, which can arrive late. Local tracking continues even if neither sharing method is available.
+The optional [monthly pause (USD 2 by default)](docs/sync.md#automatic-monthly-pause) requires an updated AWS relay. It uses reported costs, which can arrive late. Local tracking continues even if neither sharing method is available.
 
 ### Check that sharing works
 

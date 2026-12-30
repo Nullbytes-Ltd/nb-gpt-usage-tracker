@@ -16,12 +16,17 @@ Parameters:
     Type: String
     Default: 'false'
     AllowedValues: ['true', 'false']
-    Description: Enable the monthly USD 2 budget after activating the TokenCatRelay cost allocation tag.
+    Description: Enable the monthly relay budget and a separate USD 2 email warning after activating the TokenCatRelay cost allocation tag.
+  MonthlyBudgetUSD:
+    Type: Number
+    Default: 2
+    MinValue: 0.01
+    Description: Monthly relay cost budget in USD. The automatic pause follows this amount. The email warning is independent.
   EnableBudgetPause:
     Type: String
     Default: 'false'
     AllowedValues: ['true', 'false']
-    Description: Pause Sync at USD 2 of reported monthly relay costs. Requires the cost warning.
+    Description: Pause Sync when reported costs reach the monthly relay budget. Requires the cost warning.
 Rules:
   PauseRequiresBudget:
     Assertions:
@@ -237,7 +242,7 @@ Resources:
         BudgetType: COST
         TimeUnit: MONTHLY
         BudgetLimit:
-          Amount: 2
+          Amount: !Ref MonthlyBudgetUSD
           Unit: USD
         Metrics: [UnblendedCost]
         FilterExpression:

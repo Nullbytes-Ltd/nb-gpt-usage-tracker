@@ -104,6 +104,13 @@ def test_expanded_relay_cost_tags(monkeypatch):
         assert tags == [stack], f"{name} ({kind}) needs TokenCatRelay = stack name"
 
     budget = resources["RelayBudget"]["Properties"]["Budget"]
+    assert budget["BudgetLimit"]["Amount"] == {"Ref": "MonthlyBudgetUSD"}
+    parameter = template["Parameters"]["MonthlyBudgetUSD"]
+    assert (
+        parameter["Type"] == "Number"
+        and parameter["Default"] == 2
+        and parameter["MinValue"] == 0.01
+    )
     assert budget["FilterExpression"] == {
         "Tags": {"Key": "TokenCatRelay", "Values": [stack], "MatchOptions": ["EQUALS"]}
     }
@@ -325,6 +332,24 @@ def test_pause_change_set_preserves_other_settings():
         }
         if choice is True:
             stack["Parameters"].append({"ParameterKey": "EnableBudgetPause"})
+    stack["Parameters"].append({"ParameterKey": "MonthlyBudgetUSD"})
+    for amount in (None, "0.50", 5):
+        plan_update(client, "relay", monthly_budget_usd=amount)
+        params = client.create_change_set.call_args.kwargs["Parameters"]
+        matches = [p for p in params if p["ParameterKey"] == "MonthlyBudgetUSD"]
+        assert matches == [
+            {
+                "ParameterKey": "MonthlyBudgetUSD",
+                **(
+                    {"UsePreviousValue": True}
+                    if amount is None
+                    else {"ParameterValue": f"{float(amount):.2f}"}
+                ),
+            }
+        ]
+    for bad in (0, -1, "1.003", "NaN", "x", "inf"):
+        with pytest.raises(ValueError):
+            plan_update(client, "relay", monthly_budget_usd=bad)
     client.execute_change_set.assert_not_called()
 
 
@@ -364,8 +389,10 @@ def test_monthly_pause_on_reported_spend(tmp_path, monkeypatch):
             "body": json.dumps({"action": "poll", "link": "f" * 64}),
         }
 
-        def report(date, end, amount, unit="USD"):
+        def report(date, end, amount, unit="USD", limit="2.00"):
             record = {"TimePeriod": {"Start": date, "End": end}}
+            if limit is not None:
+                record["BudgetedAmount"] = {"Amount": limit, "Unit": "USD"}
             if amount is not None:
                 record["ActualAmount"] = {"Amount": amount, "Unit": unit}
             return {
@@ -384,7 +411,9 @@ def test_monthly_pause_on_reported_spend(tmp_path, monkeypatch):
                 report(december, january, "2.00"),
                 report(december, january, "3"),
                 report(january, february, "3", "EUR"),
-                report(january, february, "2.001"),
+                report(january, february, "3", limit="0"),
+                report(january, february, "2.001", limit="4.25"),
+                report(january, february, "0.50", limit=None),
             ]:
                 stub.add_response(
                     "describe_budget_performance_history",
@@ -395,6 +424,18 @@ def test_monthly_pause_on_reported_spend(tmp_path, monkeypatch):
                         "MaxResults": 100,
                     },
                 )
+            stub.add_response(
+                "describe_budget",
+                {
+                    "Budget": {
+                        "BudgetName": "relay-budget",
+                        "TimeUnit": "MONTHLY",
+                        "BudgetType": "COST",
+                        "BudgetLimit": {"Amount": "0.50", "Unit": "USD"},
+                    }
+                },
+                {"AccountId": "123456789012", "BudgetName": "relay-budget"},
+            )
             for _ in range(2):
                 check(budgets, table, december)
                 assert relay(poll, None)["statusCode"] == 410
@@ -417,7 +458,11 @@ def test_monthly_pause_on_reported_spend(tmp_path, monkeypatch):
             assert relay(poll, None)["statusCode"] == 410
             with pytest.raises(RuntimeError, match="Invalid relay cost"):
                 check(budgets, table, january)
+            with pytest.raises(RuntimeError, match="Invalid monthly relay budget"):
+                check(budgets, table, january)
             check(budgets, table, january)
+            assert relay(poll, None)["statusCode"] == 410  # Raised to USD 4.25
+            check(budgets, table, january)  # Lowered to USD 0.50
             assert json.loads(relay(poll, None)["body"])["resume_at"] == int(
                 february.timestamp()
             )

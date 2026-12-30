@@ -66,10 +66,10 @@ Probes, alarms, notifications and logs may add charges beyond the polling estima
 
 ## Automatic monthly pause
 
-The relay operator can pause exchanges across all clients at **USD 2.00 of reported monthly relay spend**. This option starts off. It uses the stack’s tagged unblended-cost budget, separately from any account or service-wide alarms. The existing email warning remains set to **above** USD 2. The pause includes exactly USD 2.
+The relay operator can pause exchanges across all clients at the **monthly relay budget**, which defaults to USD 2.00. This option starts off. It uses the stack’s tagged unblended-cost budget, separately from any account or service-wide alarms. The existing email warning remains set to **above** USD 2. With the default budget the pause includes exactly USD 2.
 
 1. Set up monitoring and verify the allocation tag and budget above. Confirm the budget covers the intended relay, including the DynamoDB mailbox table. Check actual billing coverage in Cost Explorer as charges appear. Tags alone cannot guarantee coverage.
-2. Update the existing stack with the generated template. Retain the original key hash and operator email. Set `EnableCostWarning` and `EnableBudgetPause` to `true`. With monitoring and the cost warning already on, this command prepares a change set without executing it.
+2. Update the existing stack with the generated template. Retain the original key hash and operator email. Set `EnableCostWarning` and `EnableBudgetPause` to `true` and check `MonthlyBudgetUSD`. With monitoring and the cost warning already on, this command prepares a change set without executing it.
 
 ```sh
 python -m relay.plan_update token-cat-sync --region us-east-1 --budget-pause
@@ -81,9 +81,18 @@ Every five minutes, the existing probe reads [AWS Budgets monthly performance hi
 
 Updated desktops save the restart time, show it in local time and skip polling even after a restart or manual Refresh. They resume on the next active check after the boundary. During a network outage or server error, the app retries automatically at increasing intervals up to five minutes. Refresh can retry an outage. If the folder is also offline, each device continues recording locally. Keep both apps running again for pending batches and newly recorded events to catch up. Expired invitations must be created again. Existing links still have the 90-day inactivity limit described below.
 
-**Charges can exceed USD 2.** [AWS billing updates can be delayed](https://docs.aws.amazon.com/cost-management/latest/userguide/budgets-managing-costs.html). Missing or untagged usage may never appear in the budget. With no current amount the probe logs that reporting is pending and leaves the relay open. Probe errors feed the availability alarm. A pause reduces traffic, while storage, monitoring, revocations and incoming requests can still cost money. Older apps may keep polling during a pause. The optional check adds one small strongly consistent read per normal exchange and a scheduled check. It uses no paid Cost Explorer polling loop.
+**Charges can exceed the selected budget.** [AWS billing updates can be delayed](https://docs.aws.amazon.com/cost-management/latest/userguide/budgets-managing-costs.html). Missing or untagged usage may never appear in the budget. With no current amount the probe logs that reporting is pending and leaves the relay open. Probe errors feed the availability alarm. A pause reduces traffic, while storage, monitoring, revocations and incoming requests can still cost money. Older apps may keep polling during a pause. The optional check adds one small strongly consistent read per normal exchange and a scheduled check. It uses no paid Cost Explorer polling loop.
 
 To verify rollover without changing a live budget, run `python -m pytest tests/test_relay_aws.py tests/test_sync.py` with the relay CI dependencies. Tests use synthetic usage, stubbed budgets and an in-process DynamoDB.
+
+## Adjust the budgets
+
+- **Agent token limits** — Open **Dashboard → Budgets & alerts**, choose **Edit budget** on an agent row and change the daily, weekly or monthly period, token limit and warning percentage. **Save changes** updates the existing allowance. **Cancel** discards your edits. Recorded usage stays intact.
+- **Personal cost alerts** — Change the USD fields under **Personal spending & usage alerts** and choose **Save alerts**. Billed API charges and estimated equivalents have independent limits. Zero disables a personal alert.
+- **Shared relay pause** — The operator opens the existing [CloudFormation stack](https://console.aws.amazon.com/cloudformation/home), chooses **Update stack** with the current v0.7.0 template and edits `MonthlyBudgetUSD`. Keep the key hash and other parameters. Use at least USD 0.01. To disable the pause, use `EnableBudgetPause=false`. Review and apply the change set, then verify the amount in [AWS Budgets](https://console.aws.amazon.com/billing/home#/budgets). To prepare the same change from the repository, run `python -m relay.plan_update token-cat-sync --region us-east-1 --monthly-budget-usd 2.50` with your stack, region and desired amount.
+- **Email warnings** — In AWS Budgets, select the intended budget, choose **Edit** and review the notification threshold separately. The relay email starts at an absolute USD 2. Changing the budget amount alone leaves that warning unchanged. AWS [requires replacement](https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-budgets-budget.html) for CloudFormation changes to `NotificationsWithSubscribers`. Preserve any manual notification edits when planning future stack updates. Account-wide and DynamoDB budgets are separate.
+
+The probe compares reported actual cost with the AWS budget amount for the current UTC month. If the monthly report omits the budgeted amount, the probe reads the budget limit directly. A lower amount can pause sharing on the next check once AWS reports it. Raising a limit during an active pause keeps this month paused until rollover. Paired clients cannot alter the operator’s AWS settings.
 
 ### Monthly estimate in US East (N. Virginia)
 

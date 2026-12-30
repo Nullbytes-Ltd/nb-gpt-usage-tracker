@@ -1,30 +1,46 @@
 """Prepare a tagged CloudFormation change set for an existing Token Cat relay."""
 
 import argparse
+from decimal import Decimal, InvalidOperation
 from uuid import uuid4
 
 from relay.build_template import render
 
 
-def plan_update(client, name, budget_pause=None):
+def monthly_amount(value):
+    try:
+        amount = Decimal(str(value))
+        if (
+            amount.is_finite()
+            and amount >= Decimal("0.01")
+            and amount == amount.quantize(Decimal("0.01"))
+        ):
+            return format(amount, ".2f")
+    except InvalidOperation:
+        pass
+    raise ValueError("Enter a positive USD amount in whole cents.")
+
+
+def plan_update(client, name, budget_pause=None, monthly_budget_usd=None):
     stack = client.describe_stacks(StackName=name)["Stacks"][0]
     parameters = {p["ParameterKey"] for p in stack.get("Parameters", [])}
     outputs = {o["OutputKey"] for o in stack.get("Outputs", [])}
     if "CreationKeyHash" not in parameters or "RelayUrl" not in outputs:
         raise ValueError("Expected an existing Token Cat relay stack")
 
+    overrides = {}
+    if budget_pause is not None:
+        overrides["EnableBudgetPause"] = str(budget_pause).lower()
+    if monthly_budget_usd is not None:
+        overrides["MonthlyBudgetUSD"] = monthly_amount(monthly_budget_usd)
     values = [
         {"ParameterKey": key, "UsePreviousValue": True}
-        for key in sorted(parameters)
-        if key != "EnableBudgetPause" or budget_pause is None
+        for key in sorted(parameters - overrides.keys())
     ]
-    if budget_pause is not None:
-        values.append(
-            {
-                "ParameterKey": "EnableBudgetPause",
-                "ParameterValue": str(budget_pause).lower(),
-            }
-        )
+    values.extend(
+        {"ParameterKey": key, "ParameterValue": value}
+        for key, value in overrides.items()
+    )
 
     # CloudFormation replaces the stack's entire tag list when Tags is specified.
     tags = {t["Key"]: t["Value"] for t in stack.get("Tags", [])}
@@ -49,7 +65,12 @@ if __name__ == "__main__":
     parser.add_argument(
         "--budget-pause", action=argparse.BooleanOptionalAction, default=None
     )
+    parser.add_argument(
+        "--monthly-budget-usd",
+        type=monthly_amount,
+        help="Set the relay budget in USD, e.g. 2.50",
+    )
     args = parser.parse_args()
     client = boto3.client("cloudformation", region_name=args.region)
     print("Review this change set in CloudFormation before executing it.")
-    print(plan_update(client, args.stack, args.budget_pause))
+    print(plan_update(client, args.stack, args.budget_pause, args.monthly_budget_usd))
