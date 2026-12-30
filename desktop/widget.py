@@ -303,6 +303,15 @@ class Meter(QWidget):
                 .strftime("%d %b %H:%M")
                 + " local"
             )
+            f = self.data.get("forecast")
+            if f and f["reset"] == a["reset"]:
+                if f["daily_target"] is not None:
+                    msg += f" · Target {f['daily_target']:.1f} pts/day"
+                if f["exhaustion"]:
+                    msg += " · Projected to run out " + datetime.fromisoformat(
+                        f["exhaustion"]
+                    ).astimezone().strftime("%d %b %H:%M")
+                msg += " · " + f["confidence"] + " confidence"
         elif y < 155 and self.data["tokens"] is not None:
             msg = f"{self.data['tokens']:,} measured tokens since {self.data.get('zone', 'local')} midnight"
         if msg:

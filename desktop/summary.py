@@ -124,14 +124,31 @@ def summary(data, zone=None):
         minute = int(now.timestamp() // 60 - at.timestamp() // 60)
         if 0 <= minute < 30 and at <= now:
             bars[29 - minute] += amount(r)
+    compact = data.get("compact")
+    cached = total(r.get("cached") for r in measured)
+    cost = total(equiv)
+    record_count, measured_count, priced = len(rows), len(measured), len(equiv)
+    if compact:
+        record_count, measured_count, priced = (
+            compact["records"],
+            compact["measured"],
+            compact["priced"],
+        )
+        runs, bars, cached = compact["runs"], compact["bars"], compact["cached"]
+        tokens = compact["tokens"] if measured_count else None
+        estimates = compact["estimated"]
+        cost = compact["estimate"] if priced else None
+    watch = data.get("watch")
+    if watch is not None:
+        alerts = [(a["name"], a["detail"]) for a in watch["active"]]
     values = [
         ("Measured · local sources", count(tokens)),
         ("Estimated tokens", count(estimates)),
         ("Executions", count(runs)),
         ("API cost (UTC day)", money(total(charges))),
-        ("API equivalent (est.)", money(total(equiv))),
+        ("API equivalent (est.)", money(cost)),
     ]
-    coverage = f"{len(measured)}/{len(rows)} measured · {len(equiv)} priced · {len(charges)} project charges"
+    coverage = f"{measured_count}/{record_count} measured · {priced} priced · {len(charges)} project charges"
     refresh = data.get("refresh") or {}
     return dict(
         refreshing=bool(refresh.get("running")),
@@ -143,8 +160,10 @@ def summary(data, zone=None):
         tokens=tokens,
         remaining=round(100 - allowance["used_percent"], 6) if allowance else None,
         runs=runs,
-        priced=len(equiv),
-        records=len(rows),
+        priced=priced,
+        records=record_count,
+        watch=watch,
+        forecast=data.get("forecast"),
         collector=data.get("collectors", {}).get("Codex", "Off"),
         account=" · ".join(
             str(x)
@@ -154,8 +173,8 @@ def summary(data, zone=None):
             if x
         ),
         billing=data.get("collectors", {}).get("OpenAI billing", "Off"),
-        cached=total(r.get("cached") for r in measured),
-        cost=total(equiv),
+        cached=cached,
+        cost=cost,
         actual=total(charges),
         values=values,
         coverage=coverage,

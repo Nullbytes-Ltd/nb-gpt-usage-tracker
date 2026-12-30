@@ -15,10 +15,10 @@ from nacl.public import Box, PrivateKey, PublicKey
 from nacl.encoding import Base64Encoder
 
 if __package__:
-    from .sharing import validate, project
+    from .sharing import validate, project, versioned, peer_info
     from .sync_vault import open_vault
 else:
-    from sharing import validate, project
+    from sharing import validate, project, versioned, peer_info
     from sync_vault import open_vault
 
 BATCH = 128
@@ -154,7 +154,7 @@ class Sync:
                     link=k,
                     relay=p["url"],
                     name=p.get("name", ""),
-                    peer=p.get("label", ""),
+                    peer=peer_info(p.get("label", ""))[0],
                     state=p["state"],
                     updated=p.get("updated"),
                     contact=p.get("contact"),
@@ -184,7 +184,8 @@ class Sync:
                         self.cache[k] = (batch[-1][0], rows)
                     peers.append(
                         dict(
-                            name=p["label"],
+                            name=peer_info(p["label"])[0],
+                            version=peer_info(p["label"])[1],
                             updated=p.get("updated") if p.get("received") else None,
                             device=k[:32],
                             rows=rows,
@@ -290,7 +291,10 @@ class Sync:
                             and confirmation(p) == words
                             and p["expires"] > time.time()
                         )
-                        self.call(p, "approve", proof=seal(p, "approve", p["name"]))
+                        p["wire_name"] = versioned(p["name"])
+                        self.call(
+                            p, "approve", proof=seal(p, "approve", p["wire_name"])
+                        )
                         p["state"] = "Approved"
                         self.save(db, p)
                     elif action == "remove":
@@ -402,7 +406,13 @@ class Sync:
                 for i in range(0, min(len(fresh), capacity), BATCH):
                     batch = fresh[i : i + BATCH]
                     seq = p["sent"] + len(pending) + 1
-                    doc = validate(dict(name=p["name"], updated=stamp(), rows=batch))
+                    doc = validate(
+                        dict(
+                            name=p.get("wire_name", p["name"]),
+                            updated=stamp(),
+                            rows=batch,
+                        )
+                    )
                     packet = seal(p, "rows", [seq, doc])
                     check(len(packet) <= 40000)
                     db.execute("INSERT INTO outbox VALUES (?,?,?)", (k, seq, packet))

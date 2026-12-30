@@ -2,6 +2,14 @@
 
 Choose **Sharing & sync…** in the Windows tray or macOS menu bar. Google Drive is the recommended first-run option. It uses your existing storage allowance and requires no AWS resources. **Just this computer** disables both transports. Use **Token Cat Sync** if you prefer a relay. Both laptops must use the same method.
 
+## Device diagnostics
+
+Open **Global usage** on the built-in tracker. **Simulate second device** exercises the same reconciliation logic on synthetic data in memory. Expect 120 tokens, one duplicate ignored and one conflict excluded. The simulation makes no relay requests and saves no records. Successful simulation checks reconciliation only. Confirm real delivery by checking the peer receipts on both computers after pairing.
+
+Device diagnostics reports the most recent report time, number of events received before merging, days without measurements between the first and last UTC activity dates, duplicates, conflicting IDs and price disagreements. A day without records may simply be an idle day. Select **Export diagnostics** to download a JSON summary containing only schema and application versions, counts and report presence. No device labels, identifiers, times, usage totals, addresses or credentials are included.
+
+Version hints are self-reported. Desktop v0.6.0 includes its version inside the encrypted device label when the combined length fits the existing 36-character limit. Older clients may show the suffix. Folder reports reflect publication time. Relay versions reflect pairing time, so previously paired devices and long labels can show an unknown version. Existing links remain usable.
+
 ## Host an AWS relay once
 
 One person operates the relay. The other person only needs Token Cat and an invitation. The included template is intended for a private deployment. No shared public relay is included.

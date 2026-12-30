@@ -31,6 +31,9 @@ export type SharedEvent = [
   number | null,
 ];
 export type Report = {
+  version?: string | null;
+  received?: number;
+  observed_days?: string[];
   name: string;
   device: string;
   updated: string | null;

@@ -37,6 +37,34 @@ On first scan the collector reads eligible logs modified in the last seven days.
 
 Start with GET `/api/dashboard` and send the returned `cursor` as `since` on the next request. Keep separate cursors for each tracker and widget mode. For incremental responses, merge events by source and ID, activity by ID and history by source, window and observation time. Replace other fields. Replace everything when incremental is false, including after a server restart. Set `widget=true` to omit history, activity and shared reports or `include_reports=false` to omit just shared reports.
 
+Use separate cursors when changing query options. `days=N` limits event and activity detail to the UTC date N days ago through the present date (1–3660). Clients still exclude future records when displaying totals. Zero requests all dates. `details=false` skips activity and allowance history. `history=false` skips just allowance history. `widget=true&compact=true` returns the daily widget summary and 30 one-minute bars instead of individual events. The tracker keeps the full ledger for sharing and budget checks. In-memory daily and Monday-based weekly indexes rebuild on startup, then recalculate affected periods as records change.
+
+## Forecasts and alerts
+
+A weekly forecast uses observations from the current source and profile. It groups weekly reset timestamps within five seconds of the first reading. A decrease in usage or a crossed reset starts a new group. This leaves every raw observation intact. The suggested daily target divides the remaining percentage points over the time to reset, capped at the available balance. This is shared account capacity. Token Cat has no conversion from percentage points to a remaining token count.
+
+The projection needs at least three readings spanning an hour and a reading no more than an hour old. It extends the observed average pace until reset. Confidence reflects sample spacing, count and coverage. Long gaps lower confidence. The baseline uses the median pace of up to four previous eligible cycles. A comparison can include partial cycles.
+
+In **Budgets & alerts**, enter separate USD thresholds for billed API costs and estimated equivalents across projects. Reported charges use UTC project days and can arrive after a daily period closes. Estimated spend follows the desktop's reporting day, or UTC on a standalone server unless configured otherwise. Weeks start Monday. Unpriced records are counted separately. Alerts inform you and never stop work.
+
+Set a measured token threshold for the last 15 minutes, a minimum remaining weekly percentage or a percentage increase in six-hour pace relative to prior cycles (current cycle average if no baseline). Zero disables that rule. The dashboard evaluates rules on polling and stores up to 100 threshold crossings. A persistent condition produces a single entry. A new crossing during the cooldown is suppressed. Desktop notifications depend on the app running, the notification setting and OS permissions.
+
+Authenticated integrations can use `PUT /api/alerts` to replace the rule set. Both monetary arrays use **integer USD cents**, ordered daily, weekly, monthly. The example below sets a $10 monthly reported-cost warning, a $1 daily equivalent warning and three early warnings.
+
+```json
+{
+  "actual": [0, 0, 1000],
+  "equivalent": [100, 0, 0],
+  "spike": 1000000,
+  "low": 10,
+  "acceleration": 50,
+  "cooldown": 60,
+  "notifications": true
+}
+```
+
+Read `watch.rules`, `watch.balances`, `watch.active` and `watch.history` on the dashboard. Balance values use USD nanodollars with a null value when unavailable. Limits use cents. Cooldown is in minutes (1–1440). Demo mode isolates sample budgets and omits the live watch.
+
 ## Billing
 
 Set NB_OPENAI_ADMIN_KEY **only on the server** to opt into hourly [OpenAI Costs](https://developers.openai.com/api/reference/resources/admin/subresources/organization/subresources/usage/methods/costs) sync. Supply an organization admin credential through your environment or preferred secret store. Keep it out of source control, the desktop connection dialog, browser and logs. Restart the server. Verify collector status in Data sources. The client sends only the billing query and authorization to api.openai.com. It never uploads local events. Removing the variable and restarting disables billing synchronization.

@@ -1,3 +1,4 @@
+import { resetCycles } from "./analysis";
 import { useEffect, useState } from "react";
 import { Activity as Pulse, Clock3, Layers, ScanLine } from "lucide-react";
 import {
@@ -78,7 +79,7 @@ function Limits({
       ) ??
       groups.find(([, g]) => g[0].window === "Weekly") ??
       groups[0])?.[1] ?? [];
-  const cycles = group(samples, (a) => String(Date.parse(a.reset))).reverse();
+  const cycles = resetCycles(samples);
   const [chosen, setCycle] = useState("");
   const series = (cycles.find(([k]) => k === chosen) ?? cycles[0])?.[1] ?? [];
   const visible = series.filter(
@@ -144,12 +145,12 @@ function Limits({
             </select>
             <select
               aria-label="Reset cycle"
-              value={String(Date.parse(series[0].reset))}
+              value={series[0].observed}
               onChange={(e) => setCycle(e.target.value)}
             >
               {cycles.map(([k, a]) => (
                 <option key={k} value={k}>
-                  Reset · {new Date(a[0].reset).toLocaleString()}
+                  Reset · {new Date(a[a.length - 1].reset).toLocaleString()}
                 </option>
               ))}
             </select>

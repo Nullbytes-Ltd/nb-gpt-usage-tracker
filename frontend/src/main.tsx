@@ -1,3 +1,14 @@
+import {
+  Forecast,
+  Leaders,
+  AlertCenter,
+  DiagnosticsCard,
+  RecentTotals,
+  type Projection,
+  type Watch,
+  type Rollup,
+} from "./Intelligence";
+import { pageSlice } from "./analysis";
 import { useState, useEffect, useRef, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -54,6 +65,10 @@ type Budget = {
   status: string;
 };
 type Data = {
+  forecast?: Projection | null;
+  watch?: Watch;
+  rollups?: { daily: Rollup[]; weekly: Rollup[] };
+  requestScope?: string;
   refresh?: {
     running: boolean;
     completed: string | null;
@@ -73,6 +88,8 @@ type Data = {
     folder_health?: { checked: string | null; success: string | null } | null;
     conflicts?: Conflict[];
     price_conflicts?: number;
+    duplicates?: number;
+    version?: string;
     name: string;
     local: SharedEvent[];
     peers: Report[];
@@ -271,6 +288,17 @@ function GlobalUsage({
           </details>
         )}
       </section>
+      {reports?.version && data.scope === "device" && (
+        <DiagnosticsCard
+          version={reports.version}
+          peers={reports.peers}
+          duplicates={reports.duplicates ?? 0}
+          conflicts={reports.conflicts?.length ?? 0}
+          prices={reports.price_conflicts ?? 0}
+          token={token}
+          sync={!!reports.sync}
+        />
+      )}
       {reports?.folder_health && (
         <section className="tc-health">
           <div className="line">
@@ -457,28 +485,48 @@ function GlobalUsage({
 }
 
 function Table({ heads, rows }: { heads: string[]; rows: ReactNode[][] }) {
+  const [index, setIndex] = useState(0);
+  const { count, page, items } = pageSlice(rows, index);
   return (
-    <div className="scroll">
-      <table>
-        <thead>
-          <tr>
-            {heads.map((h) => (
-              <th key={h}>{h}</th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r, i) => (
-            <tr key={i}>
-              {r.map((v, j) => (
-                <td key={j}>{v ?? "—"}</td>
+    <>
+      <div className="scroll">
+        <table>
+          <thead>
+            <tr>
+              {heads.map((h) => (
+                <th key={h}>{h}</th>
               ))}
             </tr>
-          ))}
-        </tbody>
-      </table>
-      {!rows.length && <p>No records in this view.</p>}
-    </div>
+          </thead>
+          <tbody>
+            {items.map((r, i) => (
+              <tr key={i}>
+                {r.map((v, j) => (
+                  <td key={j}>{v ?? "—"}</td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {!rows.length && <p>No records in this view.</p>}
+      </div>
+      {count > 1 && (
+        <div className="tcPager">
+          <span>
+            {fmt(rows.length)} records · Page {page + 1} of {count}
+          </span>
+          <button disabled={page === 0} onClick={() => setIndex(page - 1)}>
+            Previous
+          </button>
+          <button
+            disabled={page + 1 === count}
+            onClick={() => setIndex(page + 1)}
+          >
+            Next
+          </button>
+        </div>
+      )}
+    </>
   );
 }
 function Trend({
@@ -646,13 +694,34 @@ function App() {
         ).ok
       )
         throw Error("Budget could not be saved. Check agent and threshold.");
-      const previous = latest.current;
+      const details = page === 8 || page === 1;
+      const daysBack =
+        page === 8
+          ? 0
+          : period === "Monthly"
+            ? 188
+            : period === "Weekly"
+              ? 58
+              : 16;
+      const scope = String(daysBack) + ":" + String(details);
+      const previous =
+        latest.current?.requestScope === scope ? latest.current : null;
       const cursor =
         !demo && !previous?.demo && previous?.cursor
           ? "&since=" + encodeURIComponent(previous.cursor)
           : "";
       const res = await fetch(
-        "/api/dashboard" + query + cursor + "&include_reports=" + (page === 7),
+        "/api/dashboard" +
+          query +
+          cursor +
+          "&include_reports=" +
+          (page === 7) +
+          "&details=" +
+          details +
+          "&history=" +
+          (page === 8) +
+          "&days=" +
+          daysBack,
         { headers },
       );
       if (!res.ok)
@@ -682,6 +751,7 @@ function App() {
           (l) => JSON.stringify([l.source, l.window, l.observed]),
         );
       }
+      result.requestScope = scope;
       latest.current = result;
       set(result);
       fail("");
@@ -715,7 +785,7 @@ function App() {
   }, []);
   useEffect(() => {
     if (!data || sample || data.demo) return;
-    if (page === 7 && !pending.current) load(false);
+    load(false);
     const next = window.setInterval(
       () => {
         if (!pending.current && !document.hidden) load(false);
@@ -723,7 +793,7 @@ function App() {
       data.refresh?.running ? 800 : 5000,
     );
     return () => window.clearInterval(next);
-  }, [data?.demo, token, page, data?.refresh?.running]);
+  }, [data?.demo, token, page, period, data?.refresh?.running]);
   if (!data)
     return (
       <main>
@@ -790,9 +860,9 @@ function App() {
       c.day >= bucket(now, period, days.length - 1) &&
       c.day <= now.slice(0, 10),
   );
-  const active = budgets.filter((b) =>
-    ["Exceeded", "Warning"].includes(b.status),
-  ).length;
+  const active =
+    data.watch?.active.length ??
+    budgets.filter((b) => ["Exceeded", "Warning"].includes(b.status)).length;
   const runs = group(rows, (r) =>
     JSON.stringify([r.project, r.agent, r.execution]),
   );
@@ -938,7 +1008,7 @@ function App() {
           );
         })}
         <footer>
-          <small>Token Cat</small>v0.5.1
+          <small>Token Cat</small>v0.6.0
         </footer>
       </aside>
       <main>
@@ -996,7 +1066,7 @@ function App() {
             )}
             <button aria-label="Alerts" onClick={() => navigate(5)}>
               <Bell size={17} />
-              {active > 0 && <i />}
+              {(data.watch?.active.length ?? active) > 0 && <i />}
             </button>
           </div>
         </header>
@@ -1046,6 +1116,28 @@ function App() {
             unavailable · totals use known values only
           </p>
         )}
+        {(page === 0 || page === 8) && (
+          <Forecast value={data.forecast} now={now} />
+        )}
+        {page === 1 && (
+          <Leaders
+            rows={matches}
+            activity={(data.activity ?? []).filter(
+              (a) =>
+                Date.parse(a.at) <= Date.parse(now) &&
+                localDay(a.at, data.timezone) >= days[0],
+            )}
+            open={show}
+          />
+        )}
+        {page === 5 && data.watch && !demo && (
+          <AlertCenter
+            watch={data.watch}
+            token={token}
+            reload={() => load(false)}
+            zone={data.timezone}
+          />
+        )}
         {page === 8 && (
           <>
             {data.diagnostics && (
@@ -1057,6 +1149,9 @@ function App() {
                 refresh={() => load(false)}
                 historyStatus={data.collectors?.History}
               />
+            )}
+            {data.rollups && !project && (
+              <RecentTotals buckets={data.rollups} />
             )}
             <InsightsPanel
               zone={data.timezone}

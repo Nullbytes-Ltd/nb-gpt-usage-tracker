@@ -16,7 +16,7 @@ from sqlalchemy import URL
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 import uvicorn
 from codex_account import read_account
-from sharing import Exchange, combined, sharing_mode
+from sharing import Exchange, combined, sharing_mode, simulate
 from sync_client import Sync
 
 if not getattr(sys, "frozen", False):
@@ -202,6 +202,8 @@ class Local:
             ("Bearer " + self.key).encode(),
         ):
             raise HTTPException(403)
+        if body == {"action": "simulate"}:
+            return simulate()
         if not self.sync:
             raise HTTPException(409, "Choose Token Cat Sync in Sharing & sync first.")
         try:
@@ -234,7 +236,7 @@ class Local:
             {"key": self.key, "demo": demo}, headers={"Cache-Control": "no-store"}
         )
 
-    def close(self):
+    def close(self, *, unlock=True):
         self.end_poll.set()
         if getattr(self, "sync", None):
             self.sync.close()
@@ -250,4 +252,5 @@ class Local:
                 )
         if hasattr(self, "sock"):
             self.sock.close()
-        self.lock.unlock()
+        if unlock:
+            self.lock.unlock()

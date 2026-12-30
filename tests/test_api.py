@@ -40,6 +40,10 @@ def test_flow(tmp_path):
         == 422
     )
     assert len(read()["events"]) == 1
+    assert c.put("/api/alerts", json={"spike": 50}).is_success
+    assert read()["watch"]["history"][0]["name"] == "Usage spike"
+    assert read()["rollups"]["daily"][-1]["tokens"] == 80
+    assert c.get(path + "?widget=true&compact=true").json()["compact"]["tokens"] == 80
     for n, status in [(100, "Warning"), (50, "Exceeded")]:
         assert c.put(
             "/api/budgets", json=dict(agent="bot", period="monthly", tokens=n)

@@ -10,12 +10,17 @@ See how many tokens you’ve used on this computer, check your Codex allowance, 
 
 *Screens use sample data. The setup screens are from v0.5.0 and some dashboard examples show v0.3.1. The setup dialogs below were captured on Windows. The same settings are available on Mac, except for WSL.*
 
-## What's new in the v0.5.1 source
+## What's new in the v0.6.0 source
 
-- **Refresh** in the widget, tray, menu bar or dashboard checks enabled session folders, Codex allowances and the selected sharing method. The icon spins while it works. Hover over the widget button or check the dashboard for the last successful refresh time.
-- **Cost breakdown** shows how many measured tokens have an estimate. Select an unpriced model to investigate the missing inputs or rate. Token Cat keeps `codex-auto-review` unpriced without a verified rate. No subscription charge is inferred.
-- **Global usage** shows how recently the shared folder was read or when each linked device last exchanged data through Token Cat Sync. A reachable relay alone cannot tell you if the other laptop is online.
-- Relay operators can [enable AWS availability, error and $2 monthly cost alerts](docs/sync.md#optional-relay-monitoring). These are off by default.
+- **Usage overview** estimates when the shared weekly Codex allowance could run out and suggests a daily pace. Hover over the allowance in the widget for the target. Personal token totals still cover this computer.
+- **Usage insights** groups weekly readings whose reset times drift by up to five seconds. The original measurements stay intact.
+- **Conversations** ranks the top five chats by known API-equivalent cost. Select one to inspect measured tokens per completed turn, cache share, reviews, subagents, context growth and oversized turns.
+- **Budgets & alerts** lets you set daily, weekly and monthly limits independently for reported API charges and estimated equivalents. You can also watch for bursts of usage, low allowance and a faster pace. Thresholds start off. See the [alert and forecast guide](docs/live.md#forecasts-and-alerts).
+- **Backup & restore** in the cat menu checks the local database, schedules daily snapshots and exports a password-encrypted file for migration. [Read the recovery steps](desktop/README.md#backup-and-restore) before restoring.
+- **Recent totals** in Usage insights shows indexed daily and weekly summaries. The widget requests a compact summary and tables page through results. You can archive older timing and allowance details without dropping usage events.
+- **Global usage → Device diagnostics** shows gaps and duplicates, displays peer versions when available and lets you [simulate a second laptop](docs/sync.md#device-diagnostics) before pairing.
+
+Estimates exclude unpriced activity, including `codex-auto-review` without a verified rate. No subscription charge is inferred. AWS relay operators can [enable separate monitoring](docs/sync.md#optional-relay-monitoring).
 
 The download link points to the latest published release. The source branch can be ahead of it.
 

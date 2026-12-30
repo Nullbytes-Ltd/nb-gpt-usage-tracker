@@ -1,4 +1,4 @@
-# Token Cat desktop · 0.5.1
+# Token Cat desktop · 0.6.0
 
 New to Token Cat? Follow the [illustrated installation and setup guide](https://github.com/Nullbytes-Ltd/token-cat#install-token-cat) for Windows 11 and macOS, including [how to pair two computers](https://github.com/Nullbytes-Ltd/token-cat#connect-two-computers).
 
@@ -88,9 +88,18 @@ Refresh scans enabled session folders, requests fresh Codex limits if connected 
 
 ## Reading the menu
 
-Token Cat checks for changes every five seconds and on demand. A tracker restart triggers a full refresh. In Usage insights, choose an allowance cycle or select a local session to see its turn timeline. Purple indicates a connection, amber indicates budget alerts and gray indicates offline or connecting. Offline mode clears old figures. Measured tokens, runs and estimates for today roll over at local midnight. The chart always covers the last 30 minutes. Reported charges use UTC. A custom reporting timezone changes the personal day and budget boundaries. Budgets otherwise use UTC. Codex subscription windows use the provider’s reset time. They can include other devices and never clear local history. A dash means unavailable. API equivalents use known estimates only. Reported charges are separate, often arriving after the day ends. Token totals include explicitly reported totals without a breakdown. These cannot be priced.
+Token Cat checks for changes every five seconds and on demand. A tracker restart triggers a full refresh. In Usage insights, choose an allowance cycle or select a local session to see its turn timeline. Purple indicates a connection, amber indicates budget alerts and gray indicates offline or connecting. Offline mode clears old figures. Measured tokens, runs and estimates for today roll over at local midnight. The chart always covers the last 30 minutes. Reported charges use UTC. A custom reporting timezone changes the personal day and budget boundaries. Agent token budgets otherwise use UTC. Estimated spending follows the personal day on the desktop. Billed API budgets always use UTC. Codex subscription windows use the provider’s reset time. They can include other devices and never clear local history. A dash means unavailable. API equivalents use known estimates only. Reported charges are separate, often arriving after the day ends. Token totals include explicitly reported totals without a breakdown. These cannot be priced.
 
 Budget alerts cover all configured agents and their own calendar periods. The menu shows up to three alerts and three current subscription snapshots. New alerts request a system notification where supported. OS notification preferences apply. Use the dashboard for the complete list. Choose Quit Token Cat to stop polling.
+
+## Backup and restore
+
+Open **Backup & restore…** from the cat menu while using the built-in tracker. The integrity check displays how many records are in the local ledger. Backups contain that ledger, including usage, billing records, budgets, alert history, pseudonymous identifiers, import checkpoints and archived details. Treat them as private. Connection settings, Codex sign-in, pairing keys and received peer reports stay on the original device.
+
+- **Create local snapshot** saves a verified, unencrypted copy in the data directory's `backups` folder. Keep this folder private. For automatic copies choose 1–90 daily snapshots and select **Save schedule**. Zero turns scheduling off. The app checks at startup and hourly while running and saves at most one scheduled copy per UTC day. Rotation affects daily copies only.
+- **Export password-encrypted backup…** creates a new `.tcat` file from a ledger up to 512 MiB. Use a unique password of at least 12 characters and keep it separately. Token Cat cannot recover a lost password. Transfer the file privately to move your history between Windows and Mac.
+- **Preview and restore a backup…** opens a portable file or a snapshot in the local backups folder. Use a trusted file. Verify the record counts before confirming. Cancel leaves the ledger alone. Confirming replaces the ledger, keeps a local safety copy and restarts the tracker. Reopen the dashboard. Existing collection and sharing settings resume and can publish eligible restored usage. On a new computer, set up sources and sharing separately.
+- To reduce active history, select 30, 90 or 365 days and **Apply archive selection…**. This one-time operation moves older turn markers and allowance observations to a separate table in the ledger. It takes a safety copy first. Usage and cost totals stay available. Some past turn comparisons and forecast baselines will be unavailable until you choose **Bring all archived details back**. Re-importing logs can also restore old details. Archiving does not shrink the database file.
 
 ## Build from the repository
 

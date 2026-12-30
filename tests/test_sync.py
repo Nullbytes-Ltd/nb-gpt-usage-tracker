@@ -220,3 +220,20 @@ def test_force_bypasses_interval_and_recovers(tmp_path):
     finally:
         a.close()
         b.close()
+
+
+def test_safe_preview_and_version_compatibility(tmp_path):
+    from desktop.sharing import simulate, versioned, peer_info, APP_VERSION
+
+    assert simulate() == {"tokens": 120, "conflicts": 1, "duplicates": 1}
+    label = "A" * 36
+    assert peer_info(versioned(label)) == (label, None)
+    a, b, _, _ = setup_pair(tmp_path)
+    a.tick([event(1)])
+    b.tick([event(1)])
+    assert b.peers[0]["version"] == APP_VERSION
+    result = combined([event(1)], None, b)
+    assert result["duplicates"] == 1 and not result["peers"][0]["rows"]
+    assert result["peers"][0]["observed_days"] == ["2026-03-01"]
+    a.close()
+    b.close()

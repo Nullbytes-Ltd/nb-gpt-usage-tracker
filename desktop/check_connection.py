@@ -90,6 +90,17 @@ def check_manual_refresh(app):
                     ).status_code
                     == 403
                 )
+                assert (
+                    client.post(
+                        "/api/desktop/sync",
+                        json={"action": "simulate"},
+                        headers={"Origin": "https://unrelated.example"},
+                    ).status_code
+                    == 403
+                )
+                assert client.post(
+                    "/api/desktop/sync", json={"action": "simulate"}
+                ).json() == {"tokens": 120, "conflicts": 1, "duplicates": 1}
                 row = dict(
                     id="manual",
                     model="gpt-5-mini",
@@ -115,19 +126,55 @@ def check_manual_refresh(app):
                 until(lambda: t.reply is None and button.isEnabled())
                 assert len(calls) == 3 and t.widget.data["remaining"] == 70
                 assert t.widget.data["tokens"] == 80
+                from backup_dialog import BackupCenter, QMessageBox
+                import backups
+
+                center = BackupCenter(t, root)
+                assert "1 usage events" in center.status.text()
+                center.local()
+                snap = next((root / "backups").glob("manual-*.db"))
+                client.post(
+                    "/api/openai", json=dict(row, id="later")
+                ).raise_for_status()
+                assert backups.inspect(root / "usage.db")["event"] == 2
+            with (
+                patch(
+                    "backup_dialog.QFileDialog.getOpenFileName",
+                    return_value=(str(snap), ""),
+                ),
+                patch(
+                    "backup_dialog.QMessageBox.question",
+                    return_value=QMessageBox.Cancel,
+                ) as confirm,
+            ):
+                center.restore()
+                assert backups.inspect(root / "usage.db")["event"] == 2
+                confirm.return_value = QMessageBox.Yes
+                center.restore()
+                until(lambda: t.reply is None and len(calls) == 4)
+                assert t.widget.data["tokens"] == 80
+                assert backups.inspect(root / "usage.db")["event"] == 1
+                assert (
+                    backups.inspect(next(snap.parent.glob("before-restore-*.db")))[
+                        "event"
+                    ]
+                    == 2
+                )
+                assert t.local and t.local.options["account"]
+                center.close()
                 # Demo refresh never wakes the account or real collectors.
                 t.demoBox.setChecked(True)
                 t.connect()
                 until(lambda: t.reply is None)
                 t.refresh_action.trigger()
                 until(lambda: t.reply is None and button.isEnabled())
-                assert len(calls) == 3 and t.widget.data["demo"]
+                assert len(calls) == 4 and t.widget.data["demo"]
         finally:
             t.tray.hide()
             t.widget.hide()
             t.stop()
     print(
-        "Manual widget and tray refresh, allowance, origin guard, demo isolation passed"
+        "Manual widget and tray refresh, allowance, origin guard, backup, restore and demo isolation passed"
     )
 
 

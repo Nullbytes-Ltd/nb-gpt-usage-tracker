@@ -25,6 +25,21 @@ def sharing_mode(options):
     return options.get("sharing_mode", "folder" if options.get("sharing") else "local")
 
 
+APP_VERSION = "0.6.0"
+
+
+def versioned(label):
+    # v1 peers accept only a printable name of up to 36 characters.
+    # Older builds display the version as part of the encrypted label.
+    full = f"{label} · TC/{APP_VERSION}"
+    return full if len(full) <= 36 else label
+
+
+def peer_info(label):
+    match = re.fullmatch(r"(.+) · TC/([0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3})", label)
+    return (match[1], match[2]) if match else (label, None)
+
+
 def digest(value):
     return sha256(value.encode()).hexdigest()[:32]
 
@@ -206,7 +221,7 @@ class Exchange:
         while len(ordered) - offset > PART_ROWS:
             block = ordered[offset : offset + PART_ROWS]
             offset += PART_ROWS
-            validate(dict(name=self.name, updated=updated, rows=block))
+            validate(dict(name=versioned(self.name), updated=updated, rows=block))
             i = len(parts)
             path = self._part(self.path, i)
             cached = self.parts.get(i)
@@ -218,7 +233,9 @@ class Exchange:
             ):
                 self.parts[i] = (block, self._publish(path, block, PART_BYTES))
             parts.append(self.parts[i][1])
-        doc = validate(dict(name=self.name, updated=updated, rows=ordered[offset:]))
+        doc = validate(
+            dict(name=versioned(self.name), updated=updated, rows=ordered[offset:])
+        )
         self._publish(self.path, dict(doc, parts=parts), PART_BYTES)
 
     def _receive(self, path):
@@ -266,7 +283,7 @@ class Exchange:
                     self.path,
                     validate(
                         dict(
-                            name=self.name,
+                            name=versioned(self.name),
                             updated=datetime.now(UTC).isoformat(),
                             rows=rows,
                         )
@@ -292,7 +309,8 @@ class Exchange:
                 ):
                     raise ValueError()
                 doc = self._receive(p)
-                peers.append(dict(doc, device=p.stem[-32:]))
+                name, version = peer_info(doc["name"])
+                peers.append(dict(doc, device=p.stem[-32:], name=name, version=version))
             except (
                 InvalidTag,
                 ValueError,
@@ -324,6 +342,7 @@ def combined(events, exchange, sync=None):
     groups = {}
     conflicts = []
     price_conflicts = 0
+    duplicates = 0
     devices = [dict(name=name, device="local", rows=local), *peers]
     filtered = [[] for d in devices]
     for index, device in enumerate(devices):
@@ -348,6 +367,7 @@ def combined(events, exchange, sync=None):
                     )
                 )
                 continue
+            duplicates += len(copies) - 1
             if len({r[5] for _, r in copies}) > 1:
                 price_conflicts += 1
                 row = [*row[:5], None]
@@ -357,13 +377,49 @@ def combined(events, exchange, sync=None):
         state = "Token Cat Sync" + (" + " + state if exchange else "")
     return dict(
         state=state,
+        version=APP_VERSION,
+        duplicates=duplicates,
         folder_health=dict(checked=exchange.checked, success=exchange.last_success)
         if exchange
         else None,
         name=name,
         local=filtered[0],
-        peers=[dict(p, rows=filtered[i + 1]) for i, p in enumerate(peers)],
+        peers=[
+            dict(
+                p,
+                rows=filtered[i + 1],
+                observed_days=sorted({r[2][:10] for r in p["rows"]}),
+                received=len(p["rows"]),
+            )
+            for i, p in enumerate(peers)
+        ],
         conflicts=conflicts,
         price_conflicts=price_conflicts,
         sync=sync.view() if sync else None,
+    )
+
+
+def simulate():
+    """Exercise the real report reconciler with isolated, fixed synthetic rows."""
+    from types import SimpleNamespace
+
+    def row(identity, n):
+        return dict(
+            source="Codex local",
+            id=identity,
+            chat="synthetic",
+            quality="measured",
+            at="2026-01-01T10:00:00+00:00",
+            input=n,
+            output=0,
+            estimate=None,
+        )
+
+    local = [row("local", 60), row("same", 20), row("conflict", 5)]
+    remote = project([row("peer", 40), row("same", 20), row("conflict", 6)])
+    peer = dict(name="Simulated Mac", device="test", updated=None, rows=remote)
+    view = combined(local, None, SimpleNamespace(peers=[peer], view=lambda: None))
+    total = sum(r[3] + r[4] for r in view["local"] + view["peers"][0]["rows"])
+    return dict(
+        tokens=total, duplicates=view["duplicates"], conflicts=len(view["conflicts"])
     )

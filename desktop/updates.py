@@ -17,7 +17,7 @@ from zipfile import ZipFile
 import httpx
 from release_auth import verify
 
-VERSION = "0.5.1"
+VERSION = "0.6.0"
 REPO = "Nullbytes-Ltd/token-cat"
 LATEST = f"https://api.github.com/repos/{REPO}/releases/latest"
 DOWNLOAD = f"https://github.com/{REPO}/releases/download"

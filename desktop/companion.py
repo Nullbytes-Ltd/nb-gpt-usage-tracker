@@ -1,6 +1,9 @@
 """Windows system tray and macOS menu bar companion."""
 
-import json, os, sys
+import json, os, sys, threading
+import sqlite3
+import backups
+from backup_dialog import BackupCenter
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from PySide6.QtCore import Qt, QTimer, QUrl
@@ -52,6 +55,7 @@ class Tracker:
         self.cursor = None
         self.events = {}
         self.previous = set()
+        self.last_notice = ""
         self.net = QNetworkAccessManager()
         self.tray = QSystemTrayIcon()
         self.menu = QMenu()
@@ -78,6 +82,15 @@ class Tracker:
         self.login_action.triggered.connect(self.change_login)
         self.menu.aboutToShow.connect(self.sync_menu)
         self.menu.addAction("Open dashboard", self.dashboard)
+        self.backup_action = self.menu.addAction(
+            "Backup && restore…", self.backup_center
+        )
+        self.backup_timer = QTimer()
+        self.backup_timer.timeout.connect(self.auto_backup)
+        self.backup_timer.start(3600000)
+        self.backup_worker = None
+        self.backup_error = False
+        QTimer.singleShot(1000, self.auto_backup)
         self.refresh_action = self.menu.addAction("Refresh now", self.manual_refresh)
         self.menu.addAction("Connection…", self.configure)
         self.share_action = self.menu.addAction(
@@ -184,7 +197,67 @@ class Tracker:
             self.login_action.setChecked(not enabled)
             QMessageBox.warning(None, "Token Cat", str(exc))
 
+    def auto_backup(self):
+        if (
+            not self.local
+            or self.demo
+            or (self.backup_worker and self.backup_worker.is_alive())
+        ):
+            return
+        root = data_dir()
+        keep = backups.policy(root)
+        if not keep:
+            self.backup_error = False
+            return
+
+        def run():
+            try:
+                backups.daily(root, keep)
+                self.backup_error = False
+            except (OSError, ValueError, RuntimeError, sqlite3.Error):
+                self.backup_error = True
+
+        self.backup_worker = threading.Thread(target=run, daemon=True)
+        self.backup_worker.start()
+
+    def backup_center(self):
+        if self.local and not self.demo:
+            try:
+                BackupCenter(self, data_dir()).exec()
+            except (OSError, ValueError, RuntimeError, sqlite3.Error):
+                QMessageBox.warning(
+                    None, "Token Cat", "Failed to check the local database."
+                )
+
+    def maintain(self, operation):
+        # Hold the single-instance lock through snapshot and atomic replacement.
+        previous = self.local
+        self.timer.stop()
+        self.follow.stop()
+        if self.reply:
+            reply, self.reply = self.reply, None
+            reply.abort()
+        try:
+            previous.close(unlock=False)
+            self.local = None
+            try:
+                operation()
+            finally:
+                previous.lock.unlock()
+                self.reset_options()
+                self.codex.setChecked(previous.codex)
+                self.builtin.setChecked(True)
+                self.connect()
+                if not self.local:
+                    raise RuntimeError("Could not reopen the ledger")
+        finally:
+            self.timer.start()
+
     def sync_menu(self):
+        self.backup_action.setEnabled(self.local is not None and not self.demo)
+        self.backup_action.setText(
+            "Backup && restore…" + (" · Backup failed" if self.backup_error else "")
+        )
         self.source_action.setEnabled(self.local is not None)
         self.share_action.setEnabled(self.local is not None)
         if getattr(sys, "frozen", False):
@@ -314,6 +387,7 @@ class Tracker:
         self.cursor = None
         self.events = {}
         self.previous.clear()
+        self.last_notice = ""
         self.submitted = True
         self.offline("Connecting…")
         self.refresh()
@@ -351,6 +425,7 @@ class Tracker:
                 if manual
                 else self.base
                 + "/api/dashboard?widget=true"
+                + ("&compact=true" if self.local else "")
                 + (
                     "&demo_mode=true"
                     if self.demo
@@ -455,10 +530,32 @@ class Tracker:
                 if j < len(texts):
                     item.setText(" ".join(texts[j].split()).replace("&", "&&"))
         current = set(alerts)
-        if current - self.previous and not self.demo and self.tray.supportsMessages():
+        watch = data.get("watch")
+        notify = bool(current - self.previous)
+        if watch and not self.demo:
+            notify = False
+            if watch["history"]:
+                newest = watch["history"][0]["at"]
+                # Changing live amounts never count as a new threshold crossing.
+                if newest > self.last_notice:
+                    notify = any(n == watch["history"][0]["name"] for n, _ in current)
+                    self.last_notice = newest
+                    if self.local:
+                        flag = data_dir() / "last-notice.txt"
+                        try:
+                            previous = flag.read_text("utf-8") if flag.exists() else ""
+                            notify = notify and newest > previous
+                            if newest > previous:
+                                flag.write_text(newest, encoding="utf-8")
+                        except OSError:
+                            pass
+            notify = notify and watch["rules"]["notifications"]
+        if notify and current and not self.demo and self.tray.supportsMessages():
             self.tray.showMessage(
                 "Token Cat · Budget alert",
-                f"{len(current)} active alerts. Open the dashboard for details.",
+                (watch["history"][0]["name"] + " · " + watch["history"][0]["detail"])
+                if watch and watch["history"]
+                else f"{len(current)} active alerts. Open the dashboard for details.",
             )
         self.previous = current
 
@@ -492,6 +589,7 @@ if __name__ == "__main__":
                     tracker.widget.data is not None
                     and not tracker.widget.grab().isNull()
                 )
+                assert backups.inspect(Path(folder) / "usage.db").get("event", 0) == 0
                 with httpx.Client(base_url=tracker.base, trust_env=False) as client:
                     assert 'id="root"' in client.get("/").raise_for_status().text
                     assert client.get("/api/dashboard").status_code == 401

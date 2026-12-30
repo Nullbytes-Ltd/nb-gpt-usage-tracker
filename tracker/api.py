@@ -17,6 +17,7 @@ from .domain import Budget, Charge, Event, Limit, OpenAI, prices
 from .mock import demo
 from .refresh import Refresh
 from .feed import Feed, mark, revision_table
+from .insights import Rules
 
 schema = MetaData()
 records = Table(
@@ -111,12 +112,15 @@ def create(
             shutdown()
             db.dispose()
 
-    app = FastAPI(title="Token Cat", version="0.5.1", lifespan=lifespan)
+    app = FastAPI(title="Token Cat", version="0.6.0", lifespan=lifespan)
     if desktop_router is not None:
         app.include_router(desktop_router)
     db = create_engine(url or os.getenv("DATABASE_URL", "sqlite:///usage.db"))
     schema.create_all(db)
-    feed = Feed(db, records, revisions)
+    feed = Feed(
+        db, records, revisions, zone if zone_name or desktop_router is None else None
+    )
+    watch_lock = threading.Lock()
     key = token if token is not None else os.getenv("TRACKER_TOKEN", "")
     if not key and (
         sessions
@@ -319,16 +323,88 @@ def create(
             raise HTTPException(503, "Tracker is starting.")
         return app.state.refresh.start()
 
+    def config(kind, default):
+        with db.connect() as conn:
+            return (
+                conn.scalar(
+                    select(records.c.payload).where(
+                        records.c.kind == kind, records.c.identity == '"local"'
+                    )
+                )
+                or default
+            )
+
+    @app.put("/api/alerts", dependencies=auth)
+    def alerts(data: Rules):
+        with watch_lock:
+            return put("watch", "local", data.model_dump(), True)
+
+    def evaluate_alerts(limits, profile, charges, budgets, now, compact):
+        with watch_lock:
+            rules = config("watch", Rules().model_dump())
+            projection, balances, active, stats = feed.insights(
+                limits, profile, charges, rules, now, compact
+            )
+            for b in budgets:
+                if b["status"] in ("Warning", "Exceeded"):
+                    day = now.astimezone(zone).date()
+                    start = {
+                        "daily": day,
+                        "weekly": day - timedelta(days=day.weekday()),
+                        "monthly": day.replace(day=1),
+                    }[b["period"]]
+                    active.append(
+                        (
+                            b["agent"] + " · " + b["status"],
+                            str(start),
+                            f"{b['used']:,} tokens",
+                        )
+                    )
+            state = config("notices", dict(keys=[], history=[]))
+            keys = []
+            history = list(state["history"])
+            for name, period, detail in active:
+                ident = [name, period]
+                keys.append(ident)
+                if ident in state["keys"]:
+                    continue
+                last = next((x for x in history if x["name"] == name), None)
+                if (
+                    last
+                    and (now - datetime.fromisoformat(last["at"])).total_seconds()
+                    < 60 * rules["cooldown"]
+                ):
+                    continue
+                history.insert(0, dict(name=name, detail=detail, at=now.isoformat()))
+            updated = dict(keys=keys, history=history[:100])
+            if updated != state:
+                put("notices", "local", updated, True)
+            return dict(
+                forecast=projection,
+                **({"compact": stats} if compact else {"rollups": stats}),
+                watch=dict(
+                    rules=rules,
+                    balances=balances,
+                    active=[dict(name=n, detail=d) for n, _, d in active],
+                    history=updated["history"][: 1 if compact else 100],
+                ),
+            )
+
     @app.get("/api/dashboard", dependencies=auth)
     def dashboard(
         demo_mode: bool = False,
         since: str | None = None,
         widget: bool = False,
         include_reports: bool = True,
+        compact: bool = False,
+        days: int = 0,
+        details: bool = True,
+        history: bool = True,
     ):
         # Read status before the feed so "finished" always includes committed events.
         refresh = getattr(app.state, "refresh", None)
         refresh_status = refresh.status if refresh and not demo_mode else None
+        collectors = {} if demo_mode else dict(status)
         now = datetime.now(UTC)
         if demo_mode:
             with db.connect() as conn:
@@ -349,7 +425,19 @@ def create(
                     dict(agent="Code reviewer", tokens=45000, warn=80, period="daily")
                 )
         else:
-            events, charges, limits, budgets, delta = feed.read(since, widget)
+            cutoff = (
+                (now.date() - timedelta(days=days)).isoformat()
+                if 1 <= days <= 3660
+                else None
+            )
+            events, charges, limits, budgets, delta = feed.read(
+                since,
+                widget,
+                compact=compact and widget,
+                cutoff=cutoff,
+                details=details,
+                history=history,
+            )
             if on_poll:
                 on_poll(events)
         profile = None if demo_mode or account is None else account()
@@ -357,7 +445,23 @@ def create(
             limits = profile["windows"] + [
                 row for row in limits if row["source"] != "Codex"
             ]
+        budgets = [assess(b, events, now, zone) for b in budgets]
+        extra_data = (
+            {}
+            if demo_mode
+            else evaluate_alerts(
+                limits,
+                (profile or {}).get("profile"),
+                charges,
+                budgets,
+                now,
+                compact and widget,
+            )
+        )
+        if compact and widget and not demo_mode:
+            charges = [c for c in charges if c["day"] == now.date().isoformat()]
         return dict(
+            **extra_data,
             now=now,
             refresh=refresh_status,
             account=profile,
@@ -369,13 +473,13 @@ def create(
             else "device"
             if desktop_router is not None
             else "tracker",
-            collectors={} if demo_mode else dict(status),
+            collectors=collectors,
             **delta,
             charges=charges,
             limits=limits,
             timezone=zone_name,
-            budgets=[assess(b, events, now, zone) for b in budgets],
-            prices=prices,
+            budgets=budgets,
+            prices=[] if compact and widget and not demo_mode else prices,
             demo=demo_mode,
         )
 
