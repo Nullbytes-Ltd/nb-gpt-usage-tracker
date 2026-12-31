@@ -112,7 +112,7 @@ def create(
             shutdown()
             db.dispose()
 
-    app = FastAPI(title="Token Cat", version="0.7.1", lifespan=lifespan)
+    app = FastAPI(title="Token Cat", version="0.7.2", lifespan=lifespan)
     if desktop_router is not None:
         app.include_router(desktop_router)
     db = create_engine(url or os.getenv("DATABASE_URL", "sqlite:///usage.db"))

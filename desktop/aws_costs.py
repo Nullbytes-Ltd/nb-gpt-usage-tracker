@@ -292,7 +292,7 @@ class Control:
         }
         require(
             params.get("CostAdminRoleName") == role[1],
-            "Access restricted. Set CostAdminRoleName on the v0.7.1 relay to the authorized IAM role.",
+            "Access restricted. Set CostAdminRoleName on the relay to the authorized IAM role.",
         )
         require(
             stack["StackStatus"]
@@ -307,7 +307,7 @@ class Control:
             and "HealthUrl" in outputs
             and "RelayUrl" in outputs
             and "RecoveryDelayMinutes" in params,
-            "Enable monitoring and the cost warning on the v0.7.1 Token Cat stack first.",
+            "Enable monitoring and the cost warning on the Token Cat stack first.",
         )
         names = {"Relay": name}
         if t.account_budget:
@@ -428,7 +428,13 @@ class Control:
             rows = self.billing(
                 "describe-budget-performance-history", name, MaxResults=100
             )["BudgetPerformanceHistory"]
-            if rows.get("BudgetName") == name and rows.get("TimeUnit") == "MONTHLY":
+            # AWS may omit TimeUnit in history. budget() has already checked
+            # this exact budget's definition and monthly USD cost scope.
+            if (
+                rows.get("BudgetName") == name
+                and rows.get("TimeUnit", config["TimeUnit"]) == "MONTHLY"
+                and rows.get("BudgetType", config["BudgetType"]) == "COST"
+            ):
                 record["actual"] = month_cost(
                     rows.get("BudgetedAndActualAmountsList", []), view.checked
                 )

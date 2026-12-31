@@ -1,4 +1,4 @@
-# Token Cat desktop · 0.7.1
+# Token Cat desktop · 0.7.2
 
 New to Token Cat? Follow the [illustrated installation and setup guide](https://github.com/Nullbytes-Ltd/token-cat#install-token-cat) for Windows 11 and macOS, including [how to pair two computers](https://github.com/Nullbytes-Ltd/token-cat#connect-two-computers).
 
@@ -16,7 +16,7 @@ Use the cat in the menu bar to show, hide or pin Token Cat, refresh data, change
 
 ## Relay administrators
 
-Choose **AWS Cost Control Panel** from the cat menu for monthly costs, budgets, email thresholds, recovery settings and relay health. Follow the [illustrated administrator setup](https://github.com/Nullbytes-Ltd/token-cat/blob/main/docs/aws-cost-panel.md) to enable a trusted role on the v0.7.1 relay and sign in with AWS CLI v2. Ordinary users can skip this step.
+Choose **AWS Cost Control Panel** from the cat menu for monthly costs, budgets, email thresholds, recovery settings and relay health. Follow the [illustrated administrator setup](https://github.com/Nullbytes-Ltd/token-cat/blob/main/docs/aws-cost-panel.md) to enable a trusted role on the v0.7.2 relay and sign in with AWS CLI v2. Ordinary users can skip this step.
 
 ## First launch and sharing
 

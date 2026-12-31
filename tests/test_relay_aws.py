@@ -432,6 +432,25 @@ def test_monthly_pause_on_reported_spend(tmp_path, monkeypatch):
             }
 
         with Stubber(budgets) as stub:
+            # Real AWS responses for tagged budgets may omit TimeUnit.
+            history = report(december, january, "1.5")
+            del history["BudgetPerformanceHistory"]["TimeUnit"]
+            for unit in ("DAILY", "MONTHLY"):
+                stub.add_response("describe_budget_performance_history", history)
+                stub.add_response(
+                    "describe_budget",
+                    {
+                        "Budget": {
+                            "BudgetName": "relay-budget",
+                            "TimeUnit": unit,
+                            "BudgetType": "COST",
+                            "BudgetLimit": {"Amount": "2", "Unit": "USD"},
+                        }
+                    },
+                )
+            with pytest.raises(RuntimeError, match="Unexpected relay budget"):
+                check(budgets, table, december)
+            check(budgets, table, december)
             for doc in [
                 report(december, january, None),
                 report(december, january, "1.999999"),
@@ -442,6 +461,13 @@ def test_monthly_pause_on_reported_spend(tmp_path, monkeypatch):
                 report(january, february, "2.001", limit="4.25"),
                 report(january, february, "0.50", limit=None),
             ]:
+                if (
+                    doc["BudgetPerformanceHistory"]["BudgetedAndActualAmountsList"][
+                        0
+                    ].get("BudgetedAmount")
+                    is None
+                ):
+                    del doc["BudgetPerformanceHistory"]["TimeUnit"]
                 stub.add_response(
                     "describe_budget_performance_history",
                     doc,

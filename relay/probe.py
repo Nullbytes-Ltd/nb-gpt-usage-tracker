@@ -29,10 +29,25 @@ def check_budget(budgets, table, now):
     history = budgets.describe_budget_performance_history(
         AccountId=os.environ["ACCOUNT_ID"], BudgetName=name, MaxResults=100
     )["BudgetPerformanceHistory"]
+    # AWS can omit TimeUnit on the history of a FilterExpression budget.
+    # Validate missing metadata against the actual budget, never infer it.
+    definition = None
+    if not history.get("TimeUnit") or not history.get("BudgetType"):
+        definition = budgets.describe_budget(
+            AccountId=os.environ["ACCOUNT_ID"], BudgetName=name
+        )["Budget"]
     if (
-        history["BudgetName"] != name
-        or history["TimeUnit"] != "MONTHLY"
-        or history["BudgetType"] != "COST"
+        history.get("BudgetName") != name
+        or history.get("TimeUnit", "MONTHLY") != "MONTHLY"
+        or history.get("BudgetType", "COST") != "COST"
+        or (
+            definition is not None
+            and (
+                definition.get("BudgetName") != name
+                or definition.get("TimeUnit") != "MONTHLY"
+                or definition.get("BudgetType") != "COST"
+            )
+        )
     ):
         raise RuntimeError("Unexpected relay budget")
     for record in history.get("BudgetedAndActualAmountsList", []):
@@ -48,9 +63,11 @@ def check_budget(budgets, table, now):
         # AWS may omit BudgetedAmount in a new period.
         budgeted = record.get("BudgetedAmount")
         if not budgeted:
-            budgeted = budgets.describe_budget(
-                AccountId=os.environ["ACCOUNT_ID"], BudgetName=name
-            )["Budget"]["BudgetLimit"]
+            if definition is None:
+                definition = budgets.describe_budget(
+                    AccountId=os.environ["ACCOUNT_ID"], BudgetName=name
+                )["Budget"]
+            budgeted = definition["BudgetLimit"]
         limit = Decimal(budgeted["Amount"])
         if budgeted["Unit"] != "USD" or not limit.is_finite() or limit <= 0:
             raise RuntimeError("Invalid monthly relay budget")

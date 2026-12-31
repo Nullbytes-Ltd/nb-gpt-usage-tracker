@@ -12,6 +12,7 @@
 | 0.6.0 | Allowance forecasts, cycle grouping, conversation analysis, spend and pace alerts, backup and restore, faster views with optional archiving, device diagnostics | Test calendar boundaries, sparse data, alerts, snapshot recovery, simulated sharing and all three desktop packages |
 | 0.7.0 | Adjustable budgets, automatic monthly AWS relay pause, encrypted Drive backup alongside Sync, retry and recovery status | Verify UTC rollover, preserved queues and history, duplicate reconciliation, offline recovery, AWS template and all three desktop packages |
 | 0.7.1 | Native AWS Cost Control Panel for relay administrators, scope checks, warning and limit edits, configurable UTC recovery and folder health | Test role restrictions, AWS request shapes, stale and unsafe changes, UTC recovery and all three desktop packages |
+| 0.7.2 | AWS Budgets compatibility for the cost panel and scheduled relay probe | Verify missing history fields, conflicting periods, monthly rollover, updated relay template and all three desktop packages |
 | Later | Scoped writer credentials, signed webhooks and permissioned workspace connectors | Verify access boundaries, deduplicate deliveries and document coverage per connector |
 
 Personal ChatGPT automation remains conditional on a supported interface with explicit access and documented measurement semantics.

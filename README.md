@@ -10,7 +10,13 @@ See how many tokens you’ve used on this computer, check your Codex allowance, 
 
 *Screens use sample data. The setup screens are from v0.5.0 and some dashboard examples show v0.3.1. The setup dialogs below were captured on Windows. The same settings are available on Mac, except for WSL.*
 
-## What's new in the v0.7.1 source
+## What's new in v0.7.2
+
+The **AWS Cost Control Panel** and the relay’s automatic pause now handle AWS Budgets reports that omit the time unit. Token Cat checks the budget definition and uses only spending reported for the current UTC month. Missing amounts still show as unavailable.
+
+**Relay administrators** should [update their existing stack](docs/sync.md#update-an-existing-relay-and-its-tags) with the [v0.7.2 CloudFormation template](https://github.com/Nullbytes-Ltd/token-cat/releases/download/v0.7.2/Token-Cat-Sync-AWS.yaml) if they have not already applied the probe fix. The desktop updater leaves AWS infrastructure unchanged.
+
+### Included since v0.7.1
 
 Open the cat menu on Windows or macOS and choose **[AWS Cost Control Panel](docs/aws-cost-panel.md)**. Relay administrators can verify their AWS role, compare reported spend with the monthly limits, review the relay alarms and DynamoDB activity, and check local folder backup status.
 

@@ -2,7 +2,7 @@
 
 import json
 from copy import deepcopy
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 
@@ -246,6 +246,53 @@ class Cloud:
             self.data[NAME]["BudgetLimit"]["Amount"] = self.proposed["MonthlyBudgetUSD"]
             return {}
         raise AssertionError(op)
+
+
+def test_missing_history_time_unit_uses_verified_definition():
+    service = Cloud()
+
+    def call(svc, op, **args):
+        data = service(svc, op, **args)
+        if op == "describe-budget-performance-history":
+            h = data["BudgetPerformanceHistory"]
+            del h["TimeUnit"]
+            if args["BudgetName"] == "all-services":
+                h["TimeUnit"] = "DAILY"
+            elif args["BudgetName"] == "table-service":
+                h["BudgetType"] = "USAGE"
+        return data
+
+    state = Control(TARGET, call).refresh()
+    assert str(state.budgets["Relay"]["actual"]) == "0.015"
+    assert state.budgets["Account"]["actual"] is None
+    assert state.budgets["DynamoDB"]["actual"] is None
+
+
+def test_missing_history_metadata_distinguishes_reported_zero_from_no_report():
+    service = Cloud()
+
+    def call(svc, op, **args):
+        data = service(svc, op, **args)
+        if op == "describe-budget-performance-history":
+            h = data["BudgetPerformanceHistory"]
+            del h["TimeUnit"]
+            row = h["BudgetedAndActualAmountsList"][-1]
+            start = datetime.fromisoformat(row["TimePeriod"]["Start"])
+            row["TimePeriod"]["Start"] = start.astimezone(
+                timezone(timedelta(hours=2))
+            ).isoformat()
+            row["ActualAmount"]["Amount"] = "0"
+            if args["BudgetName"] == "all-services":
+                del row["ActualAmount"]
+            elif args["BudgetName"] == "table-service":
+                h["BudgetName"] = "other"
+
+        return data
+
+    state = Control(TARGET, call).refresh()
+    assert state.budgets["Relay"]["actual"] == 0
+    assert state.budgets["Account"]["actual"] is None
+    assert state.budgets["DynamoDB"]["actual"] is None
 
 
 def test_current_budget_health_and_activity():

@@ -32,7 +32,7 @@ def configured_folder(options):
     return None
 
 
-APP_VERSION = "0.7.1"
+APP_VERSION = "0.7.2"
 
 
 def versioned(label):
