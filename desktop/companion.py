@@ -40,6 +40,7 @@ from widget import Meter, icon
 class Tracker:
     def __init__(self):
         self.local = None
+        self.cost_window = None
         self.preference = data_dir() / "codex.enabled"
         self.source_file = data_dir() / "sources.json"
         if os.getenv("TRACKER_URL"):
@@ -186,6 +187,7 @@ class Tracker:
         return bool(os.getenv("NB_CODEX_SESSIONS"))
 
     def stop(self):
+        self.close_cost_panel()
         if self.local:
             self.local.close()
             self.local = None
@@ -225,14 +227,30 @@ class Tracker:
         self.backup_worker.start()
 
     def cost_panel(self):
-        if self.local and not self.demo:
-            panel = CostPanel(
+        if not self.local or self.demo:
+            return
+        # A modal dialog disables the whole tray widget, including dragging.
+        if self.cost_window is None:
+            self.cost_window = CostPanel(
                 self.local, self.widget if sys.platform == "darwin" else None
             )
-            try:
-                panel.exec()
-            finally:
-                panel.deleteLater()
+            self.cost_window.finished.connect(self.cost_panel_finished)
+        panel = self.cost_window
+        if panel.isMinimized():
+            panel.showNormal()
+        else:
+            panel.show()
+        panel.raise_()
+        panel.activateWindow()
+
+    def cost_panel_finished(self, _result):
+        panel, self.cost_window = self.cost_window, None
+        if panel is not None:
+            panel.deleteLater()
+
+    def close_cost_panel(self):
+        if self.cost_window is not None:
+            self.cost_window.retire()
 
     def backup_center(self):
         if self.local and not self.demo:
@@ -245,6 +263,7 @@ class Tracker:
 
     def maintain(self, operation):
         # Hold the single-instance lock through snapshot and atomic replacement.
+        self.close_cost_panel()
         previous = self.local
         self.timer.stop()
         self.follow.stop()
@@ -398,6 +417,8 @@ class Tracker:
             old.abort()
         self.follow.stop()
         self.busy(False)
+        if self.demoBox.isChecked():
+            self.close_cost_panel()
         self.base, self.key, self.demo = base, key, self.demoBox.isChecked()
         self.cursor = None
         self.events = {}

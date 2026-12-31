@@ -2,9 +2,10 @@
 
 from decimal import Decimal
 from functools import partial
+from threading import Thread
 
 from aws_costs import Control, ControlError, Policy, Target, active_folder, usd
-from PySide6.QtCore import QSettings, Qt, QThread
+from PySide6.QtCore import QObject, QSettings, Qt, Signal, Slot
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -24,20 +25,23 @@ from PySide6.QtWidgets import (
 )
 
 
-class Operation(QThread):
-    def __init__(self, parent, fn):
-        super().__init__(parent)
-        self.fn = fn
-        self.error = ""
-        self.result = None
+class Operation(QObject):
+    # The worker may finish after a connection change or an app update.
+    # It owns no widgets and Qt disconnects a destroyed receiver.
+    finished = Signal(object, str)
 
-    def run(self):
+    def run(self, fn):
         try:
-            self.result = self.fn()
+            result = fn()
         except ControlError as error:
-            self.error = str(error)
+            self.finished.emit(None, str(error))
         except Exception:
-            self.error = "Could not verify the AWS response. Check your profile and CLI version, then refresh."
+            self.finished.emit(
+                None,
+                "Could not verify the AWS response. Check your profile and CLI version, then refresh.",
+            )
+        else:
+            self.finished.emit(result, "")
 
 
 def label(text="", style=""):
@@ -80,6 +84,7 @@ class CostPanel(QDialog):
         self.control = None
         self.view = None
         self.busy = False
+        self.callback = None
         self.setWindowTitle("Token Cat · AWS Cost Control Panel")
         self.resize(760, 660)
         self.setMinimumWidth(570)
@@ -301,21 +306,29 @@ class CostPanel(QDialog):
         for widget in (self.tabs, self.login, self.refresh_btn, self.disconnect):
             widget.setEnabled(False)
         self.status.setText(message)
-        worker = Operation(self, fn)
-        self.worker = worker
+        self.callback = done
+        self.worker = Operation()
+        self.worker.finished.connect(self.finish, Qt.QueuedConnection)
+        Thread(target=self.worker.run, args=(fn,), daemon=True).start()
 
-        def finish():
-            self.busy = False
-            for widget in (self.tabs, self.login, self.refresh_btn, self.disconnect):
-                widget.setEnabled(True)
-            worker.deleteLater()
-            if worker.error:
-                self.lock(worker.error)
-            else:
-                done(worker.result)
+    @Slot(object, str)
+    def finish(self, result, error):
+        done, self.callback = self.callback, None
+        if done is None:
+            return
+        self.busy = False
+        for widget in (self.tabs, self.login, self.refresh_btn, self.disconnect):
+            widget.setEnabled(True)
+        if error:
+            self.lock(error)
+        else:
+            done(result)
 
-        worker.finished.connect(finish)
-        worker.start()
+    def retire(self):
+        # A retired tracker must never open an AWS confirmation or expose
+        # results in demo mode when a previous request completes.
+        self.callback = None
+        self.done(QDialog.Rejected)
 
     def connect_aws(self):
         try:
@@ -449,6 +462,7 @@ class CostPanel(QDialog):
         t = self.control.target
         box = QMessageBox(self)
         box.setWindowTitle("Confirm AWS change")
+        box.setWindowModality(Qt.WindowModal)
         box.setTextFormat(Qt.PlainText)
         box.setText(f"{t.account} · {t.region} · {t.stack}\n\n{text}")
         box.setStandardButtons(QMessageBox.Yes | QMessageBox.Cancel)

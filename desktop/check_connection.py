@@ -22,6 +22,77 @@ def wait():
         time.sleep(0.01)
 
 
+def check_modeless_panel(app, tracker, root, until):
+    from PySide6.QtCore import QEvent, QPoint, QSettings
+    from PySide6.QtGui import QMouseEvent
+    from PySide6.QtTest import QTest
+    from unittest.mock import Mock, patch
+
+    tracker.cost_action.trigger()
+    panel = tracker.cost_window
+    assert panel.isVisible() and not panel.isModal()
+    tracker.cost_action.trigger()
+    assert tracker.cost_window is panel
+    started, release = threading.Event(), threading.Event()
+
+    def wait_for_aws():
+        started.set()
+        release.wait(10)
+
+    finished = Mock()
+    widget = tracker.widget
+    pos = widget.pos()
+    try:
+        panel.run("Checking test data", wait_for_aws, finished)
+        until(started.is_set)
+        assert panel.busy and app.activeModalWidget() is None
+        # Use a private preferences file so the drag cannot move the user's widget.
+        store = QSettings(str(root / "widget-test.ini"), QSettings.IniFormat)
+        with patch.object(widget, "settings", store):
+            at = QPoint(70, 50)
+            offset = QPoint(-12, 9)
+            QTest.mousePress(widget, Qt.LeftButton, Qt.NoModifier, at)
+            assert widget.drag is not None
+            move = QMouseEvent(
+                QEvent.MouseMove,
+                at + offset,
+                widget.mapToGlobal(at + offset),
+                Qt.NoButton,
+                Qt.LeftButton,
+                Qt.NoModifier,
+            )
+            app.sendEvent(widget, move)
+            QTest.mouseRelease(widget, Qt.LeftButton, Qt.NoModifier, at)
+            assert (widget.pos() - pos - offset).manhattanLength() <= 2
+            assert store.contains("position") and widget.drag is None
+            widget.move(pos)
+    finally:
+        release.set()
+    until(lambda: not panel.busy)
+    finished.assert_called_once_with(None)
+    panel.close()
+    assert tracker.cost_window is None
+    tracker.cost_action.trigger()
+    assert tracker.cost_window is not None and tracker.cost_window is not panel
+    # A connection switch during a slow request must discard its result.
+    stale = Mock()
+    completed = threading.Event()
+    started.clear()
+    release.clear()
+    tracker.cost_window.run("Checking test data", wait_for_aws, stale)
+    tracker.cost_window.worker.finished.connect(
+        lambda *_: completed.set(), Qt.DirectConnection
+    )
+    until(started.is_set)
+    tracker.close_cost_panel()
+    assert tracker.cost_window is None
+    release.set()
+    until(completed.is_set)
+    app.processEvents()
+    stale.assert_not_called()
+    print("Widget drag and single non-modal panel during AWS refresh passed")
+
+
 def check_manual_refresh(app):
     import tempfile
     from datetime import UTC, datetime, timedelta
@@ -79,6 +150,7 @@ def check_manual_refresh(app):
             until(
                 lambda: t.reply is None and t.local.account.get("state") == "Connected"
             )
+            check_modeless_panel(app, t, root, until)
             with httpx.Client(
                 base_url=t.base,
                 trust_env=False,
@@ -162,9 +234,12 @@ def check_manual_refresh(app):
                 )
                 assert t.local and t.local.options["account"]
                 center.close()
+                t.cost_panel()
+                assert t.cost_window is not None
                 # Demo refresh never wakes the account or real collectors.
                 t.demoBox.setChecked(True)
                 t.connect()
+                assert t.cost_window is None
                 until(lambda: t.reply is None)
                 t.refresh_action.trigger()
                 until(lambda: t.reply is None and button.isEnabled())

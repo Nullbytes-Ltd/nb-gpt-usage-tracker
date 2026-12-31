@@ -12,6 +12,8 @@ See how many tokens you’ve used on this computer, check your Codex allowance, 
 
 ## What's new in v0.7.2
 
+You can now move and refresh the widget while the **AWS Cost Control Panel** is open. Choosing the panel again brings its existing window to the front.
+
 The **AWS Cost Control Panel** and the relay’s automatic pause now handle AWS Budgets reports that omit the time unit. Token Cat checks the budget definition and uses only spending reported for the current UTC month. Missing amounts still show as unavailable.
 
 **Relay administrators** should [update their existing stack](docs/sync.md#update-an-existing-relay-and-its-tags) with the [v0.7.2 CloudFormation template](https://github.com/Nullbytes-Ltd/token-cat/releases/download/v0.7.2/Token-Cat-Sync-AWS.yaml) if they have not already applied the probe fix. The desktop updater leaves AWS infrastructure unchanged.
