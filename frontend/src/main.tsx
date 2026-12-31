@@ -1029,7 +1029,7 @@ function App() {
           );
         })}
         <footer>
-          <small>Token Cat</small>v0.7.2
+          <small>Token Cat</small>v0.7.3
         </footer>
       </aside>
       <main>

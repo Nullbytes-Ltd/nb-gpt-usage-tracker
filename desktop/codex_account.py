@@ -214,7 +214,7 @@ def read_account(stop, executable="", salt=None):
                 "clientInfo": {
                     "name": "token_cat",
                     "title": "Token Cat",
-                    "version": "0.7.2",
+                    "version": "0.7.3",
                 }
             },
         )

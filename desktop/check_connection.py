@@ -370,6 +370,106 @@ def check_cost_panel(app):
             panel.warn_btn.click()
             wait_operation()
             service.update_alert.assert_called_once_with(view, "Relay", 0, "1.75")
+        # No real sign-in, API charge or preference storage in this test.
+        from cost_explorer import Explorer, Report, period
+        from datetime import timedelta
+
+        now = datetime.now(UTC)
+        view.checked = now
+        start, end = period(now, False)
+        sample = Report(
+            now,
+            start,
+            end,
+            end - timedelta(days=1),
+            True,
+            {
+                "AWS Lambda": Decimal("0.24"),
+                "Amazon API Gateway": Decimal("0.12"),
+                "Amazon DynamoDB": Decimal("0.02"),
+            },
+        )
+        with (
+            patch.object(Explorer, "refresh", return_value=sample) as paid,
+            patch(
+                "cost_panel.audit",
+                return_value=(
+                    "Active",
+                    {
+                        key: "Matches"
+                        for key in (
+                            "Mailboxes",
+                            "Gateway",
+                            "GatewayApiGatewayDefaultStage",
+                            "Relay",
+                            "RelayRole",
+                            "Probe",
+                            "ProbeRole",
+                            "Logs",
+                            "ProbeLogs",
+                            "ProbeHeartbeat",
+                            "OperatorAlerts",
+                            "AvailabilityAlarm",
+                            "ApiErrors",
+                            "RelayBudget",
+                        )
+                    },
+                ),
+            ) as tags,
+        ):
+            panel.tabs.setCurrentIndex(3)
+            panel.refresh_btn.click()
+            wait_operation()
+            panel.audit_btn.click()
+            wait_operation()
+            tags.assert_called_once()
+            assert "DynamoDB · Matches" in panel.tag_status.text()
+            with patch.object(panel, "confirm", return_value=False):
+                panel.explore_btn.click()
+            paid.assert_not_called()
+            panel.remember.setChecked(True)
+            with patch.object(panel, "confirm", return_value=True):
+                panel.explore_btn.click()
+                panel.explore_btn.click()
+                wait_operation()
+            paid.assert_called_once_with(False)
+            assert (
+                panel.report_total.text() == "$0.38"
+                and "estimate" in panel.report_title.text()
+            )
+            assert panel.services.count() == 9 and "Fetched" in panel.report_time.text()
+            preview("explorer")
+            panel.month.setCurrentIndex(1)
+            assert panel.report_card.isHidden()
+            panel.session_reports.clear()
+            panel.month.setCurrentIndex(0)
+            assert (
+                "Cached" in panel.report_time.text()
+                and not panel.report_card.isHidden()
+            )
+            panel.auditor.setText("other")
+            assert panel.report_card.isHidden()
+            panel.auditor.setText("token-cat-auditor")
+            assert not panel.report_card.isHidden()
+            paid.side_effect = ControlError("Auditor unavailable")
+            with patch.object(panel, "confirm", return_value=True):
+                panel.explore_btn.click()
+                wait_operation()
+            assert "Auditor unavailable" in panel.status.text() and panel.view is view
+            assert (
+                "Cached" in panel.report_time.text()
+                and not panel.report_card.isHidden()
+            )
+            panel.forget_btn.click()
+            assert panel.report_card.isHidden() and not any(
+                k.startswith("explorer/") for k in settings.allKeys()
+            )
+            assert paid.call_count == 2
+            panel.remember.setChecked(False)
+            panel.tabs.setCurrentIndex(0)
+        print(
+            "Manual Cost Explorer, confirmed fees, tag status, cache isolation and recovery passed"
+        )
         service.refresh.side_effect = ControlError("Sign in again")
         panel.refresh_btn.click()
         wait_operation()

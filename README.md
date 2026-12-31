@@ -10,7 +10,13 @@ See how many tokens you’ve used on this computer, check your Codex allowance, 
 
 *Screens use sample data. The setup screens are from v0.5.0 and some dashboard examples show v0.3.1. The setup dialogs below were captured on Windows. The same settings are available on Mac, except for WSL.*
 
-## What's new in v0.7.2
+## What's new in v0.7.3
+
+Relay administrators can open **AWS Cost Control Panel → [Cost Explorer](docs/aws-cost-panel.md#cost-explorer-for-relay-administrators)**. Compare service costs, check the relay's tags and see whether DynamoDB has a billing row. Token Cat keeps cached reports local. Each paid query requires confirmation. Automatic pause still uses AWS Budgets.
+
+This feature uses a separate read-only auditor role. Local tracking, Google Drive and paired devices need no new permissions. The download link above follows the latest published build.
+
+### Included since v0.7.2
 
 You can now move and refresh the widget while the **AWS Cost Control Panel** is open. Choosing the panel again brings its existing window to the front.
 

@@ -1,10 +1,13 @@
 """Native-only AWS cost controls. No IAM credentials or operations on the HTTP surface."""
 
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from functools import partial
 from threading import Thread
 
 from aws_costs import Control, ControlError, Policy, Target, active_folder, usd
+from cost_explorer import Explorer, Report, money
+from cost_tags import audit
 from PySide6.QtCore import QObject, QSettings, Qt, Signal, Slot
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -168,7 +171,7 @@ class CostPanel(QDialog):
             )
             self.inputs[key].setMaxLength(128)
         self.remember = QCheckBox(
-            "Remember these names and account ID on this computer"
+            "Remember connection details and cache cost reports on this computer"
         )
         self.remember.setChecked(self.settings.contains("profile"))
         form.addWidget(self.remember)
@@ -185,6 +188,8 @@ class CostPanel(QDialog):
         body.addWidget(self.tabs)
         self.build_overview()
         self.build_controls()
+        self.build_explorer()
+        self.tabs.currentChanged.connect(self.reopen_report)
         self.lock()
 
     def tab(self, title):
@@ -279,6 +284,223 @@ class CostPanel(QDialog):
         layout.addWidget(self.warn_btn)
         layout.addStretch()
 
+    def build_explorer(self):
+        layout = self.tab("Cost Explorer")
+        row = QGridLayout()
+        self.auditor = field(
+            row,
+            0,
+            0,
+            "Auditor profile",
+            self.settings.value("auditor", "token-cat-auditor"),
+        )
+        self.auditor.setMaxLength(128)
+        self.billing_view = field(
+            row,
+            0,
+            1,
+            "Billing view ARN · optional",
+            self.settings.value("billing_view", ""),
+            "Primary view if blank",
+        )
+        self.billing_view.setMaxLength(256)
+        row.setColumnStretch(1, 2)
+        layout.addLayout(row)
+        actions = QHBoxLayout()
+        self.month = QComboBox()
+        self.month.setAccessibleName("Reporting period in UTC")
+        self.month.addItems(["This month · UTC", "Last month · UTC"])
+        self.explore_btn = button("Refresh AWS Costs", self.fetch_costs, True)
+        self.audit_btn = button("Check tags", self.check_tags)
+        self.forget_btn = button("Clear cache", self.forget_costs)
+        for w in (self.month, self.explore_btn, self.audit_btn, self.forget_btn):
+            actions.addWidget(w)
+        layout.addLayout(actions)
+        self.explorer_note = label(
+            "Manual only · $0.01 per source per report. Use Check tags for a separate metadata check.",
+            "caption",
+        )
+        layout.addWidget(self.explorer_note)
+        self.report_card = QFrame()
+        self.report_card.setObjectName("card")
+        col = QVBoxLayout(self.report_card)
+        self.report_title = label("", "caption")
+        self.report_total = label("", "value")
+        self.report_time = label("", "caption")
+        self.services = QGridLayout()
+        self.services.setColumnStretch(0, 2)
+        self.services.setColumnStretch(1, 1)
+        col.addWidget(self.report_title)
+        col.addWidget(self.report_total)
+        col.addWidget(self.report_time)
+        col.addLayout(self.services)
+        layout.addWidget(self.report_card)
+        self.report_notes = label("", "caption")
+        self.tag_status = label("", "status")
+        layout.addWidget(self.report_notes)
+        layout.addWidget(self.tag_status)
+        layout.addStretch()
+        self.session_reports = {}
+        self.month.currentIndexChanged.connect(self.load_costs)
+        self.auditor.textChanged.connect(self.reset_explorer)
+        self.billing_view.textChanged.connect(self.reset_explorer)
+
+    def explorer(self):
+        return Explorer(
+            self.control,
+            self.view,
+            self.auditor.text().strip(),
+            self.billing_view.text().strip(),
+        )
+
+    def reset_explorer(self):
+        self.tag_status.setText(
+            "Tag checks are independent of charges. Matching tags do not establish full coverage."
+        )
+        self.load_costs()
+
+    def reopen_report(self, index):
+        if self.tabs.tabText(index) == "Cost Explorer":
+            self.load_costs()
+
+    def load_costs(self):
+        self.report_card.hide()
+        self.report_notes.clear()
+        if self.view is None:
+            return
+        try:
+            client = self.explorer()
+        except ControlError as exc:
+            self.report_notes.setText(str(exc))
+            return
+        previous = self.month.currentIndex() == 1
+        key = client.cache_key(previous)
+        raw = self.session_reports.get(key)
+        if raw is None and self.remember.isChecked():
+            raw = self.settings.value(key, "")
+        report = Report.decode(raw, datetime.now(UTC), previous)
+        if report is None:
+            self.report_notes.setText(
+                "No recent report for this period. Choose Refresh AWS Costs to query tagged services."
+            )
+        else:
+            self.display_report(report, True)
+
+    def forget_costs(self):
+        self.session_reports.clear()
+        self.settings.remove("explorer")
+        self.load_costs()
+
+    def display_report(self, report, cached=False):
+        self.report_card.show()
+        end = report.end - timedelta(days=1)
+        status = "AWS estimate" if report.estimated else "AWS reported"
+        if report.total is None:
+            status = "No tagged data"
+        self.report_title.setText(
+            f"{status} · Unblended USD · {report.start:%d %b} – {end:%d %b %Y}"
+        )
+        self.report_total.setText(money(report.total))
+        last = report.last.isoformat() if report.last else "none"
+        self.report_time.setText(
+            f"{'Cached' if cached else 'Fetched'} {report.fetched:%d %b %H:%M UTC}  ·  Last tagged day {last}"
+        )
+        while self.services.count():
+            self.services.takeAt(0).widget().deleteLater()
+        values = sorted(report.services.items(), key=lambda item: -abs(item[1]))
+        if report.dynamo is None:
+            values.append(("Amazon DynamoDB", None))
+        scale = max((abs(x) for x in report.services.values()), default=0)
+        for i, (name, value) in enumerate(values):
+            self.services.addWidget(label(name), i, 0)
+            if value is not None and scale:
+                bar = QProgressBar()
+                bar.setTextVisible(False)
+                bar.setRange(0, 1000)
+                bar.setValue(int(abs(value) * 1000 / scale))
+                bar.setAccessibleName(name + " · relative cost magnitude")
+                self.services.addWidget(bar, i, 1)
+            self.services.addWidget(label(money(value)), i, 2, Qt.AlignRight)
+        hints = report.notes(self.view, datetime.now(UTC))
+        hints.append(
+            "Only tagged charges are shown. AWS may revise these amounts. AWS does not provide a billing refresh time here."
+        )
+        self.report_notes.setText(" ".join(hints))
+
+    def remember_auditor(self, client):
+        if self.remember.isChecked():
+            self.settings.setValue("auditor", client.target.profile)
+            self.settings.setValue("billing_view", client.billing_view)
+
+    def fetch_costs(self):
+        if self.busy or not self.view:
+            return
+        try:
+            client = self.explorer()
+        except ControlError as exc:
+            self.status.setText(str(exc))
+            return
+        previous = self.month.currentIndex() == 1
+        scope = "custom view" if client.billing_view else "primary view"
+        if not self.confirm(
+            f"Read tagged costs for {self.month.currentText().lower()} using the {scope}?\n\nAWS charges $0.01 per source for this single request. No retries or additional pages. This report cannot change your budget or pause Sync.",
+            "Refresh AWS Costs",
+        ):
+            return
+
+        def ready(report):
+            self.remember_auditor(client)
+            key = client.cache_key(previous)
+            self.session_reports[key] = report.encode()
+            if self.remember.isChecked():
+                self.settings.setValue(key, report.encode())
+            self.display_report(report)
+            self.status.setText(
+                f"Cost Explorer · {client.target.stack} · account ending {client.target.account[-4:]} · manual report"
+            )
+
+        self.run(
+            "Checking the auditor role and fetching tagged costs…",
+            partial(client.refresh, previous),
+            ready,
+            optional=True,
+        )
+
+    def check_tags(self):
+        if self.busy or not self.view:
+            return
+        try:
+            client = self.explorer()
+        except ControlError as exc:
+            self.status.setText(str(exc))
+            return
+
+        def ready(result):
+            state, checks = result
+            self.remember_auditor(client)
+            issues = [k + " · " + v for k, v in checks.items() if v != "Matches"]
+            tags = f"Billing key · {state}   |   {len(checks) - len(issues)}/{len(checks)} tags match   |   DynamoDB · {checks['Mailboxes']}"
+            self.tag_status.setText(
+                tags
+                + "\n"
+                + (
+                    "   ·   ".join(issues)
+                    if issues
+                    else "Tag checks cannot verify charge attribution."
+                )
+            )
+            self.status.setText(
+                f"Tag check · {client.target.stack} · {datetime.now(UTC):%H:%M UTC}"
+            )
+
+        self.tag_status.setText("Checking the billing key and resource tags…")
+        self.run(
+            "Reading tags with the auditor role…",
+            partial(audit, client),
+            ready,
+            optional=True,
+        )
+
     def reject(self):
         if not self.busy:
             super().reject()
@@ -291,6 +513,8 @@ class CostPanel(QDialog):
 
     def lock(self, message=None):
         self.control = self.view = None
+        self.session_reports.clear()
+        self.reset_explorer()
         self.login.show()
         self.tabs.hide()
         self.refresh_btn.hide()
@@ -299,13 +523,14 @@ class CostPanel(QDialog):
             message or "Relay administrator access · AWS permissions required"
         )
 
-    def run(self, message, fn, done):
+    def run(self, message, fn, done, *, optional=False):
         if self.busy:
             return
         self.busy = True
         for widget in (self.tabs, self.login, self.refresh_btn, self.disconnect):
             widget.setEnabled(False)
         self.status.setText(message)
+        self.optional = optional
         self.callback = done
         self.worker = Operation()
         self.worker.finished.connect(self.finish, Qt.QueuedConnection)
@@ -319,7 +544,10 @@ class CostPanel(QDialog):
         self.busy = False
         for widget in (self.tabs, self.login, self.refresh_btn, self.disconnect):
             widget.setEnabled(True)
-        if error:
+        if error and self.optional:
+            self.status.setText(error)
+            self.reset_explorer()
+        elif error:
             self.lock(error)
         else:
             done(result)
@@ -357,6 +585,10 @@ class CostPanel(QDialog):
                 self.settings.setValue(key, getattr(t, key))
             else:
                 self.settings.remove(key)
+        if not self.remember.isChecked():
+            for field in ("auditor", "billing_view", "explorer"):
+                self.settings.remove(field)
+        self.reset_explorer()
         self.login.hide()
         self.tabs.show()
         self.refresh_btn.show()
@@ -458,10 +690,10 @@ class CostPanel(QDialog):
             "% of budget" if alert["ThresholdType"] == "PERCENTAGE" else "USD"
         )
 
-    def confirm(self, text):
+    def confirm(self, text, title="Confirm AWS change"):
         t = self.control.target
         box = QMessageBox(self)
-        box.setWindowTitle("Confirm AWS change")
+        box.setWindowTitle(title)
         box.setWindowModality(Qt.WindowModal)
         box.setTextFormat(Qt.PlainText)
         box.setText(f"{t.account} · {t.region} · {t.stack}\n\n{text}")

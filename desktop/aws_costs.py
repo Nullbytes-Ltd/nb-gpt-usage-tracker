@@ -97,14 +97,18 @@ class AwsCli:
         )
 
     def __call__(self, service, action, **params):
-        region = "us-east-1" if service == "budgets" else self.target.region
+        region = (
+            "us-east-1"
+            if service in ("budgets", "ce", "billing", "iam")
+            else self.target.region
+        )
         env = {k: v for k, v in os.environ.items() if not k.startswith("AWS_")}
         env.update(
             PYINSTALLER_RESET_ENVIRONMENT="1",
             AWS_IGNORE_CONFIGURED_ENDPOINT_URLS="true",
             AWS_EC2_METADATA_DISABLED="true",
             AWS_RETRY_MODE="standard",
-            AWS_MAX_ATTEMPTS="2",
+            AWS_MAX_ATTEMPTS="1" if service == "ce" else "2",
             AWS_CLI_FILE_ENCODING="UTF-8",
             AWS_PAGER="",
             AWS_CLI_AUTO_PROMPT="off",
